@@ -8,7 +8,7 @@
         {
           "type": "SelectInstance",
           "name": "SendModule",
-          "caption": "LCN-Sendemodul (z. B. M31)"
+          "caption": "LCN-Modul (z. B. M31)"
         },
         {
           "type": "RowLayout",
@@ -18,22 +18,10 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {
-                  "caption": "A",
-                  "value": "A"
-                },
-                {
-                  "caption": "B",
-                  "value": "B"
-                },
-                {
-                  "caption": "C",
-                  "value": "C"
-                },
-                {
-                  "caption": "D",
-                  "value": "D"
-                }
+                {"caption": "A", "value": "A"},
+                {"caption": "B", "value": "B"},
+                {"caption": "C", "value": "C"},
+                {"caption": "D", "value": "D"}
               ]
             },
             {
@@ -42,13 +30,15 @@
               "caption": "Taste",
               "minimum": 1,
               "maximum": 8
+            },
+            {
+              "type": "NumberSpinner",
+              "name": "OutputNumber",
+              "caption": "Ausgang",
+              "minimum": 1,
+              "maximum": 4
             }
           ]
-        },
-        {
-          "type": "SelectInstance",
-          "name": "OutputInstance",
-          "caption": "LCN-Ausgang"
         },
         {
           "type": "CheckBox",
@@ -64,18 +54,18 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Das Modul sucht zuerst die nativen LCN-Variablen 'INTENSITY' und 'STATUS' des gewählten Ausgangs. Nur wenn diese automatische Zuordnung nicht passt, hier eine Rückmeldevariable manuell auswählen."
+          "caption": "Die Rückmeldung wird automatisch am gewählten LCN-Modul über den nativen LCN-Ausgang (Unit=Ausgang, Channel=Ausgang-1) gefunden. Nur wenn das nicht gelingt, kann hier eine Rückmeldevariable manuell vorgegeben werden."
         },
         {
           "type": "SelectVariable",
           "name": "FeedbackVariable",
-          "caption": "Manuelle Rückmeldevariable (optional)"
+          "caption": "Manuelle INTENSITY-Rückmeldung (optional)"
         }
       ]
     },
     {
       "type": "Label",
-      "caption": "EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Memory und Rampen bleiben in LCN-Pro. Bei dimmbaren Leuchten setzt der Visualisierungs-Slider einmalig 0–100 %; es gibt keine Sollwert-Nachführung."
+      "caption": "EIN/AUS sendet nur den virtuellen LCN-Kurzbefehl. Der Dimmer sendet einen direkten PCK-Wert 0–100 % ohne eigene Rampeneinstellung. Die physische GT8-/LCN-Bedienung bleibt maßgeblich; Symcon erzwingt keinen Sollwert."
     }
   ],
   "actions": [
@@ -86,25 +76,13 @@
     },
     {
       "type": "Button",
-      "caption": "LCN-Status jetzt abfragen",
-      "onClick": "LCL_RequestHardwareStatus($id);"
+      "caption": "Gewählten Ausgangsstatus jetzt abfragen",
+      "onClick": "LCL_RequestOutputStatus($id);"
     }
   ],
   "status": [
-    {
-      "code": 102,
-      "icon": "active",
-      "caption": "Aktiv"
-    },
-    {
-      "code": 104,
-      "icon": "inactive",
-      "caption": "Noch nicht vollständig konfiguriert"
-    },
-    {
-      "code": 201,
-      "icon": "error",
-      "caption": "Keine passende LCN-Rückmeldung gefunden"
-    }
+    {"code": 102, "icon": "active", "caption": "Aktiv"},
+    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
+    {"code": 201, "icon": "error", "caption": "Keine passende INTENSITY-Rückmeldung gefunden"}
   ]
 }

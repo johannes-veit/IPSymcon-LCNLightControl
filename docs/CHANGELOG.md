@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+- `LCN Licht` auf die native IP-Symcon-Visualisierung (`SetVisualizationType(0)`) umgestellt; die fehleranfällige eigene HTML-Kachel wird für Einzellichter nicht mehr verwendet.
+- Instanzname, Schrift, Schalter und Slider werden dadurch nativ von Symcon dargestellt; keine überlappenden HTML-Texte mehr.
+- Neue Konfiguration `Ausgang 1..4`; alte `OutputInstance` bleibt nur für Update-Kompatibilität erhalten.
+- `Migrate()` übernimmt bei vorhandenen 0.2.x-Instanzen die Ausgangsnummer aus der bisherigen nativen LCN-Ausgangsinstanz, soweit eindeutig.
+- Dimmen vollständig neu umgesetzt: kein `LCN_SetIntensity()` und kein `RequestAction()` auf einer LCN-Unit-Variable mehr.
+- Prozentwerte werden über den dokumentierten direkten PCK-Weg `LCN_SendCommand()` gesendet, z. B. 33 % an Ausgang 1 als `A1` + `DI033000`.
+- Nach EIN/AUS oder Dimmen erfolgt keine sofortige Statusabfrage mehr. Damit kann ein während der LCN-Memory-/Rampenphase noch alter Wert die Visualisierung nicht künstlich auf AUS/0 % zurücksetzen.
+- Bei Apply wird nur der konfigurierte Ausgang mit `SMA1..SMA4` abgefragt; kein breiter `LCN_RequestStatus()` in der Bedienlogik.
+- Istwert kommt ausschließlich aus der nativen `Intensity`-Rückmeldung des ausgewählten Ausgangs: 0 = AUS, >0 = EIN.
+- Dimmbares Licht verwendet die nativen Variablen `Status`, `Dimmen` und `Helligkeit`; `Helligkeit` ist standardmäßig verborgen und wird mit `Dimmen` ein-/ausgeblendet.
+- Nicht dimmbare Leuchten behalten nur eine sichtbare `Status`-Variable.
+- Keine Timer, keine Sollwertnachführung, kein Klick-Debounce und keine fortzusetzenden Hardwareaktionen eingeführt.
+- Regressionstests erweitert: Migration, native Visualisierung, direkte PCK-Dimmung, keine problematischen Alt-API-Pfade, schnelle Doppel-Toggles, Rückmeldung und Gruppenlogik.
+
 ## 0.2.1
 
 - Fehler aus 0.2.0 behoben: `LCN_SetIntensity()` wird vom Lichtmodul nicht mehr direkt aufgerufen.

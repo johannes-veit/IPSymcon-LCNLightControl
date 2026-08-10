@@ -8,9 +8,10 @@ class LCNLight extends IPSModuleStrict
     private const STATUS_INACTIVE = 104;
     private const STATUS_NO_FEEDBACK = 201;
 
-    // IP-Symcon Nachrichten numerisch, damit keine optionalen PHP-Konstanten benötigt werden.
-    private const MSG_VARIABLE_UPDATE = 10603;      // VM_UPDATE
-    private const MSG_OBJECT_NAME_CHANGED = 10404; // OM_CHANGENAME
+    private const MSG_VARIABLE_UPDATE = 10603; // VM_UPDATE
+
+    // Native IP-Symcon LCN Unit instance.
+    private const LCN_UNIT_MODULE_ID = '{2D871359-14D8-493F-9B01-26432E3A710F}';
 
     public function Create(): void
     {
@@ -19,14 +20,15 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterPropertyInteger('SendModule', 0);
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
-        $this->RegisterPropertyInteger('OutputInstance', 0);
+        $this->RegisterPropertyInteger('OutputNumber', 1);
         $this->RegisterPropertyBoolean('Dimmable', false);
+
+        // 0.1/0.2 compatibility. OutputInstance is no longer needed for control,
+        // but can still be used as a preferred feedback source after an update.
+        $this->RegisterPropertyInteger('OutputInstance', 0);
         $this->RegisterPropertyInteger('FeedbackVariable', 0);
 
-        // Alte 0.1.x-Persistenz bewusst weiter registrieren, damit Updates verlustfrei bleiben.
         $this->RegisterAttributeInteger('ActiveFeedbackVariable', 0);
-
-        // Interne, nicht sichtbare Zustände. Keine Hilfsvariablen im Objektbaum.
         $this->RegisterAttributeInteger('ActiveIntensityVariable', 0);
         $this->RegisterAttributeInteger('ActiveStatusVariable', 0);
         $this->RegisterAttributeBoolean('FeedbackValid', false);
@@ -35,12 +37,16 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterAttributeInteger('LastFeedbackTimestamp', 0);
 
         $this->EnsureVariables();
-        $this->SetVisualizationType(1);
+
+        // Deliberately no custom HTML tile. The instance uses the native Symcon
+        // visualization so typography, spacing and title always match Symcon.
+        $this->SetVisualizationType(0);
     }
 
     /**
-     * Ergänzt bei Updates von 0.1.x die neuen Attribute, bevor ApplyChanges ausgeführt wird.
-     * Hardwareaktionen werden bei einer Migration ausdrücklich nicht ausgelöst.
+     * Preserve existing instances across library updates. In particular, 0.2.x
+     * stored a native OutputInstance instead of OutputNumber. If possible, the
+     * selected LCN Unit channel is converted to the new 1..4 output number.
      */
     public function Migrate(string $JSONData): string
     {
@@ -50,8 +56,34 @@ class LCNLight extends IPSModuleStrict
         if (!is_object($data)) {
             return '';
         }
+        if (!isset($data->configuration) || !is_object($data->configuration)) {
+            $data->configuration = new stdClass();
+        }
         if (!isset($data->attributes) || !is_object($data->attributes)) {
             $data->attributes = new stdClass();
+        }
+
+        $changed = false;
+
+        if (!property_exists($data->configuration, 'OutputNumber')) {
+            $outputNumber = 1;
+            $legacy = (int) ($data->configuration->OutputInstance ?? 0);
+            if ($legacy > 0 && IPS_InstanceExists($legacy)) {
+                try {
+                    $instance = IPS_GetInstance($legacy);
+                    $moduleID = strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? ''));
+                    if ($moduleID === self::LCN_UNIT_MODULE_ID && (int) IPS_GetProperty($legacy, 'Unit') === 0) {
+                        $channel = (int) IPS_GetProperty($legacy, 'Channel');
+                        if ($channel >= 0 && $channel <= 3) {
+                            $outputNumber = $channel + 1;
+                        }
+                    }
+                } catch (Throwable) {
+                    // Keep safe default output 1; user can change it in the form.
+                }
+            }
+            $data->configuration->OutputNumber = $outputNumber;
+            $changed = true;
         }
 
         $defaults = [
@@ -63,8 +95,6 @@ class LCNLight extends IPSModuleStrict
             'LastOn' => false,
             'LastFeedbackTimestamp' => 0
         ];
-
-        $changed = false;
         foreach ($defaults as $name => $default) {
             if (!property_exists($data->attributes, $name)) {
                 $data->attributes->{$name} = $default;
@@ -84,70 +114,56 @@ class LCNLight extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(1);
+        $this->SetVisualizationType(0);
         $this->EnsureVariables();
-
-        $oldIntensity = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        $oldStatus = $this->ReadAttributeInteger('ActiveStatusVariable');
-
         $this->DetachFeedbackMessages();
         $this->ResetReferences();
 
         $sendModule = $this->ReadPropertyInteger('SendModule');
-        $outputInstance = $this->ReadPropertyInteger('OutputInstance');
-
         if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
             $this->RegisterReference($sendModule);
         }
-        if ($outputInstance > 0 && IPS_InstanceExists($outputInstance)) {
-            $this->RegisterReference($outputInstance);
+
+        $legacyOutput = $this->ReadPropertyInteger('OutputInstance');
+        if ($legacyOutput > 0 && IPS_InstanceExists($legacyOutput)) {
+            $this->RegisterReference($legacyOutput);
         }
 
-        [$intensityVariable, $statusVariable] = $this->ResolveFeedbackVariables();
+        $manualFeedback = $this->ReadPropertyInteger('FeedbackVariable');
+        if ($manualFeedback > 0 && IPS_VariableExists($manualFeedback)) {
+            $this->RegisterReference($manualFeedback);
+        }
 
+        $intensityVariable = $this->ResolveIntensityVariable();
         if ($intensityVariable > 0) {
             $this->RegisterReference($intensityVariable);
             $this->RegisterMessage($intensityVariable, self::MSG_VARIABLE_UPDATE);
             $this->WriteAttributeInteger('ActiveIntensityVariable', $intensityVariable);
+            $this->WriteAttributeInteger('ActiveFeedbackVariable', $intensityVariable);
         }
 
-        if ($statusVariable > 0) {
-            if ($statusVariable !== $intensityVariable) {
-                $this->RegisterReference($statusVariable);
-                $this->RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE);
-            }
-            $this->WriteAttributeInteger('ActiveStatusVariable', $statusVariable);
-        }
-
-        $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
-
-        if ($oldIntensity !== $intensityVariable || $oldStatus !== $statusVariable) {
-            // Niemals 0/AUS erfinden, nur weil die Rückmeldequelle gewechselt hat.
+        if ($intensityVariable <= 0) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
         }
 
-        $this->UpdateSummary($intensityVariable, $statusVariable);
-        $this->UpdateModuleStatus($sendModule, $outputInstance, $intensityVariable, $statusVariable);
+        $this->UpdateSummary($intensityVariable);
+        $this->UpdateModuleStatus($sendModule, $intensityVariable);
 
-        // Nur vorhandene native LCN-Werte lesen. Kein Telegramm und keine Hardwareaktion beim Update/Neustart.
+        // Read the currently cached native value, then request the selected output
+        // once. This is read-only and does not change any LCN output.
         $this->SyncFeedback();
-        $this->RefreshVisualization();
+        if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
+            $this->RequestOutputStatus();
+        }
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
-        if ($Message === self::MSG_OBJECT_NAME_CHANGED && $SenderID === $this->InstanceID) {
-            $this->RefreshVisualization();
-            return;
-        }
-
         if ($Message !== self::MSG_VARIABLE_UPDATE) {
             return;
         }
 
-        $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
-        if ($SenderID !== $intensityID && $SenderID !== $statusID) {
+        if ($SenderID !== $this->ReadAttributeInteger('ActiveIntensityVariable')) {
             return;
         }
 
@@ -158,12 +174,18 @@ class LCNLight extends IPSModuleStrict
     {
         switch ($Ident) {
             case 'Status':
-                $result = $this->SetPower((bool) $Value);
-                if ($result) {
-                    // Nur bei direkter Benutzeraktion. Gruppen rufen SetPower() direkt auf
-                    // und erzeugen dadurch keine zusätzlichen Statusabfragen pro Mitglied.
-                    $this->RequestHardwareStatus();
+                // EIN/AUS behaves exactly like the configured physical LCN key:
+                // one short key command, no direct 0/100 output command.
+                $this->Toggle();
+                break;
+
+            case 'DimmerVisible':
+                if (!$this->ReadPropertyBoolean('Dimmable')) {
+                    return;
                 }
+                $visible = (bool) $Value;
+                $this->SetValue('DimmerVisible', $visible);
+                $this->ApplyBrightnessVisibility($visible);
                 break;
 
             case 'Brightness':
@@ -176,7 +198,7 @@ class LCNLight extends IPSModuleStrict
                 break;
 
             case 'Refresh':
-                $this->RequestHardwareStatus();
+                $this->RequestOutputStatus();
                 break;
 
             default:
@@ -185,33 +207,28 @@ class LCNLight extends IPSModuleStrict
     }
 
     /**
-     * Sendet genau einen virtuellen LCN-Kurzbefehl.
-     * LCN-Pro entscheidet über EIN/AUS, Memory und Rampen.
+     * Send exactly one virtual LCN short-key command. No status request follows
+     * automatically: an immediate query can return the old value while an LCN
+     * ramp/memory command is still starting and would overwrite the correct UI.
      */
     public function Toggle(): bool
     {
-        $result = $this->SendShortKey();
-        if ($result) {
-            // Ein einzelner Status-Request synchronisiert die native LCN-Rückmeldung.
-            // Keine Wiederholung und kein Polling.
-            $this->RequestHardwareStatus();
-        }
-        return $result;
+        return $this->SendShortKey();
     }
 
     /**
-     * Definierte Aktion für Gruppen oder die native Statusvariable.
-     * Ein Toggle wird nur gesendet, wenn die echte Rückmeldung bekannt ist und abweicht.
+     * Defined group action. Only sends the normal LCN memory key if the confirmed
+     * feedback differs from the requested state. Never sends 100%.
      */
     public function SetPower(bool $State): bool
     {
-        $currentState = $this->GetPowerState();
-        if ($currentState < 0) {
-            $this->SendDebug('SetPower', 'Abgewiesen: LCN-Rückmeldung ist nicht gültig. Kein blindes Toggeln.', 0);
+        $current = $this->GetPowerState();
+        if ($current < 0) {
+            $this->SendDebug('SetPower', 'Keine gültige Rückmeldung; definierter Gruppenbefehl wird nicht blind getoggelt.', 0);
             return false;
         }
 
-        if (($currentState === 1) === $State) {
+        if (($current === 1) === $State) {
             return true;
         }
 
@@ -219,8 +236,12 @@ class LCNLight extends IPSModuleStrict
     }
 
     /**
-     * Setzt bei dimmbaren Leuchten einmalig 0..100 %. Es gibt keinen Symcon-Sollwert,
-     * keine Nachregelung und keine Modul-Rampe. Die nächste echte LCN-Rückmeldung ist maßgeblich.
+     * Set a dimmable output once to 0..100 %. Control deliberately uses the raw
+     * PCK command on the LCN module/splitter. This avoids the native LCN Unit's
+     * "command not allowed according to programming" action restriction.
+     *
+     * The PCK ramp is fixed to 000 (= immediate). There is no ramp parameter in
+     * this module and no later setpoint enforcement.
      */
     public function SetLevel(int $Level): bool
     {
@@ -229,76 +250,84 @@ class LCNLight extends IPSModuleStrict
             return false;
         }
 
-        $intensityVariable = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        if ($intensityVariable <= 0 || !IPS_VariableExists($intensityVariable)) {
-            $this->SendDebug('SetLevel', 'Keine gültige native LCN-Intensity-Variable vorhanden.', 0);
+        $sendModule = $this->ReadPropertyInteger('SendModule');
+        if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
+            $this->SendDebug('SetLevel', 'Ungültiges LCN-Sendemodul.', 0);
             return false;
         }
 
+        $output = $this->GetOutputNumber();
         $level = max(0, min(100, $Level));
+        $function = 'A' . $output;
+        $data = sprintf('DI%03d000', $level);
 
         try {
-            // Wichtig: Nicht LCN_SetIntensity() an einer möglicherweise unpassenden
-            // Instanz erzwingen. RequestAction führt exakt die Standardaktion der
-            // nativen LCN-Intensity-Variable aus – also denselben Weg wie die
-            // originale Symcon-Bedienung des LCN-Ausgangs.
-            $result = RequestAction($intensityVariable, $level);
-            $this->SendDebug('SetLevel', sprintf('Native INTENSITY #%d -> %d %% per RequestAction.', $intensityVariable, $level), 0);
-
-            if ($result) {
-                // Einmalige Synchronisation; keine periodische Abfrage/Nachregelung.
-                $this->RequestHardwareStatus();
-            }
-
+            $result = LCN_SendCommand($sendModule, $function, $data);
+            $this->SendDebug('SetLevel', sprintf('PCK %s%s -> %d %% über #%d', $function, $data, $level, $sendModule), 0);
             return (bool) $result;
         } catch (Throwable $e) {
-            $this->SendDebug('SetLevel', 'RequestAction fehlgeschlagen: ' . $e->getMessage(), 0);
+            $this->SendDebug('SetLevel', 'LCN_SendCommand fehlgeschlagen: ' . $e->getMessage(), 0);
             return false;
         }
     }
 
-    /** Fordert auf Wunsch den aktuellen LCN-Modulstatus an. Keine automatische Busabfrage bei Updates. */
-    public function RequestHardwareStatus(): bool
+    /**
+     * Requests only the configured output (SMA1..SMA4). This is a read-only PCK
+     * request and is never fired automatically after a user command.
+     */
+    public function RequestOutputStatus(): bool
     {
         $sendModule = $this->ReadPropertyInteger('SendModule');
         if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
             return false;
         }
 
+        $output = $this->GetOutputNumber();
         try {
-            $result = LCN_RequestStatus($sendModule);
-            $this->SendDebug('RequestHardwareStatus', sprintf('LCN_RequestStatus #%d', $sendModule), 0);
+            $result = LCN_SendCommand($sendModule, 'SM', 'A' . $output);
+            $this->SendDebug('RequestOutputStatus', sprintf('PCK SMA%d über #%d', $output, $sendModule), 0);
             return (bool) $result;
         } catch (Throwable $e) {
-            $this->SendDebug('RequestHardwareStatus', 'Fehler: ' . $e->getMessage(), 0);
+            $this->SendDebug('RequestOutputStatus', 'Fehler: ' . $e->getMessage(), 0);
             return false;
         }
     }
 
-    /** Liest ausschließlich die verknüpften nativen LCN-Rückmeldungen ein. */
+    /** Backward-compatible public method name from 0.2.x. */
+    public function RequestHardwareStatus(): bool
+    {
+        return $this->RequestOutputStatus();
+    }
+
+    /** Synchronize the module variables from the native LCN intensity feedback. */
     public function SyncFeedback(): void
     {
-        $snapshot = $this->ReadFeedbackSnapshot();
-        if (!$snapshot['valid']) {
+        $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
+        if ($intensityID <= 0 || !IPS_VariableExists($intensityID)) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
-            $this->RefreshVisualization();
             return;
         }
 
-        $on = $snapshot['on'];
-        $level = $snapshot['level'];
+        try {
+            $raw = GetValue($intensityID);
+        } catch (Throwable $e) {
+            $this->WriteAttributeBoolean('FeedbackValid', false);
+            $this->SendDebug('SyncFeedback', 'INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
+            return;
+        }
 
-        if ($on && $level <= 0) {
-            // STATUS und INTENSITY treffen nicht zwingend gleichzeitig ein.
-            // Bei STATUS=EIN niemals kurz 0 % anzeigen.
-            $level = max(1, $this->ReadAttributeInteger('LastLevel'));
+        if (is_bool($raw)) {
+            $level = $raw ? 100 : 0;
+        } elseif (is_int($raw) || is_float($raw)) {
+            $level = max(0, min(100, (int) round((float) $raw)));
+        } else {
+            $this->WriteAttributeBoolean('FeedbackValid', false);
+            return;
         }
-        if (!$on) {
-            $level = 0;
-        }
+
+        $on = $level > 0;
 
         $this->SetVariableIfChanged('Status', $on);
-
         if ($this->ReadPropertyBoolean('Dimmable')) {
             $this->SetVariableIfChanged('Brightness', $level);
         }
@@ -309,11 +338,9 @@ class LCNLight extends IPSModuleStrict
         $this->WriteAttributeBoolean('LastOn', $on);
         $this->WriteAttributeBoolean('FeedbackValid', true);
         $this->WriteAttributeInteger('LastFeedbackTimestamp', time());
-
-        $this->RefreshVisualization();
     }
 
-    /** Tatsächlicher aktueller Pegel 0..100 oder -1, wenn keine gültige Rückmeldung vorliegt. */
+    /** Actual confirmed level 0..100, or -1 when feedback is unknown. */
     public function GetCurrentLevel(): int
     {
         if (!$this->ReadAttributeBoolean('FeedbackValid')) {
@@ -325,16 +352,17 @@ class LCNLight extends IPSModuleStrict
         }
 
         if ($this->ReadPropertyBoolean('Dimmable')) {
-            $brightnessID = $this->GetBrightnessVariableID();
-            if ($brightnessID > 0) {
+            try {
                 return max(0, min(100, (int) $this->GetValue('Brightness')));
+            } catch (Throwable) {
+                return max(1, $this->ReadAttributeInteger('LastLevel'));
             }
         }
 
         return 100;
     }
 
-    /** -1=unbekannt, 0=AUS, 1=EIN. */
+    /** -1 unknown, 0 off, 1 on. */
     public function GetPowerState(): int
     {
         if (!$this->ReadAttributeBoolean('FeedbackValid')) {
@@ -345,25 +373,19 @@ class LCNLight extends IPSModuleStrict
 
     public function GetStatusVariableID(): int
     {
-        $id = @IPS_GetObjectIDByIdent('Status', $this->InstanceID);
-        return is_int($id) && $id > 0 && IPS_VariableExists($id) ? $id : 0;
+        return $this->FindOwnVariable('Status');
     }
 
     public function GetBrightnessVariableID(): int
     {
-        $id = @IPS_GetObjectIDByIdent('Brightness', $this->InstanceID);
-        return is_int($id) && $id > 0 && IPS_VariableExists($id) ? $id : 0;
+        return $this->FindOwnVariable('Brightness');
     }
 
-    /** Abwärtskompatibel zu 0.1.x: bevorzugt INTENSITY, sonst STATUS. */
+    /** Backward-compatible getter. */
     public function GetFeedbackVariableID(): int
     {
-        $intensity = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        if ($intensity > 0 && IPS_VariableExists($intensity)) {
-            return $intensity;
-        }
-        $status = $this->ReadAttributeInteger('ActiveStatusVariable');
-        return $status > 0 && IPS_VariableExists($status) ? $status : 0;
+        $id = $this->ReadAttributeInteger('ActiveIntensityVariable');
+        return $id > 0 && IPS_VariableExists($id) ? $id : 0;
     }
 
     public function IsDimmable(): bool
@@ -371,22 +393,9 @@ class LCNLight extends IPSModuleStrict
         return $this->ReadPropertyBoolean('Dimmable');
     }
 
-    public function GetVisualizationTile(): string
+    public function GetResolvedOutputInstanceID(): int
     {
-        $html = file_get_contents(__DIR__ . '/module.html');
-        if ($html === false) {
-            return '<div>LCN Light: module.html konnte nicht geladen werden.</div>';
-        }
-
-        $initial = json_encode(
-            $this->BuildTileState(),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
-        );
-        if ($initial === false) {
-            $initial = '{}';
-        }
-
-        return str_replace('%%INITIAL_DATA%%', $initial, $html);
+        return $this->ResolveNativeOutputInstance();
     }
 
     private function EnsureVariables(): void
@@ -397,13 +406,44 @@ class LCNLight extends IPSModuleStrict
         }
         $this->EnableAction('Status');
 
+        $statusID = $this->FindOwnVariable('Status');
+        if ($statusID > 0) {
+            @IPS_SetIcon($statusID, 'Light');
+        }
+        @IPS_SetIcon($this->InstanceID, 'Light');
+
         $dimmable = $this->ReadPropertyBoolean('Dimmable');
-        $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, '~Intensity.100', 20, $dimmable);
+
+        $createdVisible = $this->MaintainVariable('DimmerVisible', 'Dimmen', 0, '~Switch', 20, $dimmable);
         if ($dimmable) {
+            if ($createdVisible) {
+                $this->SetValue('DimmerVisible', false);
+            }
+            $this->EnableAction('DimmerVisible');
+            $visible = (bool) $this->GetValue('DimmerVisible');
+
+            $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, '~Intensity.100', 30, true);
             if ($createdBrightness) {
                 $this->SetValue('Brightness', 0);
             }
             $this->EnableAction('Brightness');
+            $this->ApplyBrightnessVisibility($visible);
+
+            $brightnessID = $this->FindOwnVariable('Brightness');
+            if ($brightnessID > 0) {
+                @IPS_SetIcon($brightnessID, 'Intensity');
+            }
+        } else {
+            $this->MaintainVariable('DimmerVisible', 'Dimmen', 0, '~Switch', 20, false);
+            $this->MaintainVariable('Brightness', 'Helligkeit', 1, '~Intensity.100', 30, false);
+        }
+    }
+
+    private function ApplyBrightnessVisibility(bool $Visible): void
+    {
+        $brightnessID = $this->FindOwnVariable('Brightness');
+        if ($brightnessID > 0) {
+            @IPS_SetHidden($brightnessID, !$Visible);
         }
     }
 
@@ -455,33 +495,96 @@ class LCNLight extends IPSModuleStrict
         return in_array($table, ['A', 'B', 'C', 'D'], true) ? $table : 'A';
     }
 
-    /** @return array{0:int,1:int} INTENSITY-ID, STATUS-ID */
-    private function ResolveFeedbackVariables(): array
+    private function GetOutputNumber(): int
+    {
+        return max(1, min(4, $this->ReadPropertyInteger('OutputNumber')));
+    }
+
+    private function ResolveIntensityVariable(): int
     {
         $manual = $this->ReadPropertyInteger('FeedbackVariable');
         if ($manual > 0 && IPS_VariableExists($manual)) {
             $variable = IPS_GetVariable($manual);
             $type = (int) ($variable['VariableType'] ?? -1);
-            if ($type === 0) {
-                return [0, $manual];
-            }
-            if ($type === 1 || $type === 2) {
-                return [$manual, 0];
+            if (in_array($type, [0, 1, 2], true)) {
+                return $manual;
             }
         }
 
-        $outputInstance = $this->ReadPropertyInteger('OutputInstance');
-        if ($outputInstance <= 0 || !IPS_InstanceExists($outputInstance)) {
-            return [0, 0];
+        $outputInstance = $this->ResolveNativeOutputInstance();
+        if ($outputInstance <= 0) {
+            return 0;
         }
 
-        // Bei nativen LCN-Ausgangsinstanzen sind die Rückmeldungen eindeutig über
-        // ihre Idents erkennbar. Bewusst KEINE heuristische Suche mehr: Ein falscher
-        // Treffer darf niemals den Lichtstatus nach einigen Sekunden zurücksetzen.
-        $intensity = $this->FindVariableByIdents($outputInstance, ['Intensity', 'INTENSITY', 'intensity']);
-        $status = $this->FindVariableByIdents($outputInstance, ['Status', 'STATUS', 'status']);
+        return $this->FindVariableByIdents($outputInstance, ['Intensity', 'INTENSITY', 'intensity']);
+    }
 
-        return [$intensity, $status];
+    private function ResolveNativeOutputInstance(): int
+    {
+        $wantedChannel = $this->GetOutputNumber() - 1;
+
+        // Prefer the old configured output if it is a real LCN Unit output and
+        // points to the same channel. This makes 0.2.x updates seamless.
+        $legacy = $this->ReadPropertyInteger('OutputInstance');
+        if ($legacy > 0 && $this->IsMatchingLCNOutputUnit($legacy, $wantedChannel)) {
+            return $legacy;
+        }
+
+        $sendModule = $this->ReadPropertyInteger('SendModule');
+        if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
+            return 0;
+        }
+
+        foreach ($this->CollectDescendantInstances($sendModule, 3) as $instanceID) {
+            if ($this->IsMatchingLCNOutputUnit($instanceID, $wantedChannel)) {
+                return $instanceID;
+            }
+        }
+
+        return 0;
+    }
+
+    private function IsMatchingLCNOutputUnit(int $InstanceID, int $WantedChannel): bool
+    {
+        if ($InstanceID <= 0 || !IPS_InstanceExists($InstanceID)) {
+            return false;
+        }
+
+        try {
+            $instance = IPS_GetInstance($InstanceID);
+            $moduleID = strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? ''));
+            if ($moduleID !== self::LCN_UNIT_MODULE_ID) {
+                return false;
+            }
+
+            $unit = (int) IPS_GetProperty($InstanceID, 'Unit');
+            $channel = (int) IPS_GetProperty($InstanceID, 'Channel');
+            return $unit === 0 && $channel === $WantedChannel;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /** @return int[] */
+    private function CollectDescendantInstances(int $ParentID, int $MaxDepth): array
+    {
+        if ($MaxDepth <= 0 || !IPS_ObjectExists($ParentID)) {
+            return [];
+        }
+
+        $result = [];
+        foreach (IPS_GetChildrenIDs($ParentID) as $childID) {
+            if (IPS_InstanceExists($childID)) {
+                $result[] = $childID;
+            }
+            if ($MaxDepth > 1 && IPS_HasChildren($childID)) {
+                foreach ($this->CollectDescendantInstances($childID, $MaxDepth - 1) as $descendantID) {
+                    $result[] = $descendantID;
+                }
+            }
+        }
+
+        return array_values(array_unique($result));
     }
 
     private function FindVariableByIdents(int $ParentID, array $Idents): int
@@ -495,70 +598,10 @@ class LCNLight extends IPSModuleStrict
         return 0;
     }
 
-
-    /** @return array{valid:bool,on:bool,level:int} */
-    private function ReadFeedbackSnapshot(): array
+    private function FindOwnVariable(string $Ident): int
     {
-        $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
-        $dimmable = $this->ReadPropertyBoolean('Dimmable');
-
-        $levelKnown = false;
-        $statusKnown = false;
-        $level = 0;
-        $statusOn = false;
-
-        if ($intensityID > 0 && IPS_VariableExists($intensityID)) {
-            try {
-                $raw = GetValue($intensityID);
-                if (is_int($raw) || is_float($raw)) {
-                    $level = max(0, min(100, (int) round((float) $raw)));
-                    $levelKnown = true;
-                } elseif (is_bool($raw)) {
-                    $level = $raw ? 100 : 0;
-                    $levelKnown = true;
-                }
-            } catch (Throwable $e) {
-                $this->SendDebug('ReadFeedback', 'INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
-            }
-        }
-
-        if ($statusID > 0 && IPS_VariableExists($statusID)) {
-            try {
-                $raw = GetValue($statusID);
-                if (is_bool($raw)) {
-                    $statusOn = $raw;
-                    $statusKnown = true;
-                } elseif (is_int($raw) || is_float($raw)) {
-                    $statusOn = ((float) $raw) > 0.0;
-                    $statusKnown = true;
-                }
-            } catch (Throwable $e) {
-                $this->SendDebug('ReadFeedback', 'STATUS nicht lesbar: ' . $e->getMessage(), 0);
-            }
-        }
-
-        if ($dimmable) {
-            // Für Dimmer ist INTENSITY die maßgebliche Rückmeldung. STATUS wird
-            // bewusst nicht mit ODER verknüpft, da unterschiedliche native LCN-
-            // Statusmeldungen zeitversetzt eintreffen können. Das führte in 0.2.0
-            // dazu, dass ein eingeschaltetes Licht später fälschlich als AUS erschien.
-            if (!$levelKnown) {
-                return ['valid' => false, 'on' => false, 'level' => 0];
-            }
-            return ['valid' => true, 'on' => $level > 0, 'level' => $level];
-        }
-
-        // Bei nicht dimmbaren Leuchten ist STATUS bevorzugt. Falls eine LCN-
-        // Ausgangsinstanz nur INTENSITY liefert, kann >0 als Rückfall dienen.
-        if ($statusKnown) {
-            return ['valid' => true, 'on' => $statusOn, 'level' => $statusOn ? 100 : 0];
-        }
-        if ($levelKnown) {
-            return ['valid' => true, 'on' => $level > 0, 'level' => $level > 0 ? 100 : 0];
-        }
-
-        return ['valid' => false, 'on' => false, 'level' => 0];
+        $id = @IPS_GetObjectIDByIdent($Ident, $this->InstanceID);
+        return is_int($id) && $id > 0 && IPS_VariableExists($id) ? $id : 0;
     }
 
     private function GetPowerStateInternal(): bool
@@ -572,8 +615,8 @@ class LCNLight extends IPSModuleStrict
 
     private function SetVariableIfChanged(string $Ident, bool|int $Value): void
     {
-        $id = @IPS_GetObjectIDByIdent($Ident, $this->InstanceID);
-        if (!is_int($id) || $id <= 0 || !IPS_VariableExists($id)) {
+        $id = $this->FindOwnVariable($Ident);
+        if ($id <= 0) {
             return;
         }
 
@@ -586,36 +629,30 @@ class LCNLight extends IPSModuleStrict
         }
     }
 
-    private function UpdateSummary(int $IntensityVariable, int $StatusVariable): void
+    private function UpdateSummary(int $IntensityVariable): void
     {
-        $table = $this->NormalizeTable($this->ReadPropertyString('Table'));
-        $key = $this->ReadPropertyInteger('Key');
-        $outputInstance = $this->ReadPropertyInteger('OutputInstance');
+        $summary = sprintf(
+            '%s%d · Ausgang %d%s',
+            $this->NormalizeTable($this->ReadPropertyString('Table')),
+            $this->ReadPropertyInteger('Key'),
+            $this->GetOutputNumber(),
+            $this->ReadPropertyBoolean('Dimmable') ? ' · dimmbar' : ''
+        );
 
-        $summary = $table . $key;
-        if ($outputInstance > 0) {
-            $summary .= ' · Ausgang #' . $outputInstance;
-        }
-        if ($this->ReadPropertyBoolean('Dimmable')) {
-            $summary .= ' · dimmbar';
-        }
         if ($IntensityVariable > 0) {
-            $summary .= ' · INTENSITY #' . $IntensityVariable;
-        } elseif ($StatusVariable > 0) {
-            $summary .= ' · STATUS #' . $StatusVariable;
+            $summary .= ' · Rückmeldung #' . $IntensityVariable;
         }
         $this->SetSummary($summary);
     }
 
-    private function UpdateModuleStatus(int $SendModule, int $OutputInstance, int $IntensityVariable, int $StatusVariable): void
+    private function UpdateModuleStatus(int $SendModule, int $IntensityVariable): void
     {
-        if ($SendModule <= 0 || !IPS_InstanceExists($SendModule) || $OutputInstance <= 0 || !IPS_InstanceExists($OutputInstance)) {
+        if ($SendModule <= 0 || !IPS_InstanceExists($SendModule)) {
             $this->SetStatus(self::STATUS_INACTIVE);
             return;
         }
 
-        $hasFeedback = $IntensityVariable > 0 || $StatusVariable > 0;
-        if (!$hasFeedback || ($this->ReadPropertyBoolean('Dimmable') && $IntensityVariable <= 0)) {
+        if ($IntensityVariable <= 0) {
             $this->SetStatus(self::STATUS_NO_FEEDBACK);
             return;
         }
@@ -623,68 +660,23 @@ class LCNLight extends IPSModuleStrict
         $this->SetStatus(self::STATUS_ACTIVE);
     }
 
-    private function BuildTileState(): array
-    {
-        $configured = $this->ReadPropertyInteger('SendModule') > 0 && $this->ReadPropertyInteger('OutputInstance') > 0;
-        $feedback = $this->ReadAttributeBoolean('FeedbackValid');
-        $on = $this->GetPowerStateInternal();
-        $level = 0;
-
-        if ($this->ReadPropertyBoolean('Dimmable')) {
-            $brightnessID = $this->GetBrightnessVariableID();
-            if ($brightnessID > 0) {
-                try {
-                    $level = max(0, min(100, (int) $this->GetValue('Brightness')));
-                } catch (Throwable) {
-                    $level = $on ? max(1, $this->ReadAttributeInteger('LastLevel')) : 0;
-                }
-            }
-        } else {
-            $level = $on ? 100 : 0;
-        }
-
-        return [
-            'instanceID' => $this->InstanceID,
-            'name' => IPS_GetName($this->InstanceID),
-            'configured' => $configured,
-            'feedback' => $feedback,
-            'dimmable' => $this->ReadPropertyBoolean('Dimmable'),
-            'level' => $level,
-            'on' => $on
-        ];
-    }
-
-    private function RefreshVisualization(): void
-    {
-        $payload = json_encode($this->BuildTileState(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($payload !== false) {
-            $this->UpdateVisualizationValue($payload);
-        }
-    }
-
     private function DetachFeedbackMessages(): void
     {
-        $oldIDs = array_unique([
+        $ids = array_unique([
             $this->ReadAttributeInteger('ActiveFeedbackVariable'),
             $this->ReadAttributeInteger('ActiveIntensityVariable'),
             $this->ReadAttributeInteger('ActiveStatusVariable')
         ]);
 
-        foreach ($oldIDs as $id) {
+        foreach ($ids as $id) {
             if ($id <= 0) {
                 continue;
             }
             try {
                 $this->UnregisterMessage($id, self::MSG_VARIABLE_UPDATE);
             } catch (Throwable) {
-                // Bereits entfernt oder Variable existiert nicht mehr.
+                // Already removed.
             }
-        }
-
-        try {
-            $this->UnregisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
-        } catch (Throwable) {
-            // Noch nicht registriert.
         }
 
         $this->WriteAttributeInteger('ActiveFeedbackVariable', 0);
@@ -698,7 +690,7 @@ class LCNLight extends IPSModuleStrict
             try {
                 $this->UnregisterReference($referenceID);
             } catch (Throwable) {
-                // Referenz bereits entfernt.
+                // Already removed.
             }
         }
     }
