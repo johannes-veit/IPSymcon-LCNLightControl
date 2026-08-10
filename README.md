@@ -1,103 +1,120 @@
 # LCN Light Control für IP-Symcon 9
 
-Version **0.1.0** – erste Testversion.
+Version **0.2.0** – stabilisiertes Test-Update für die vorhandene 0.1.x-Bibliothek.
 
-Die Bibliothek bildet LCN-Lichtbedienung so ab, dass die vorhandene LCN-Pro-Logik maßgeblich bleibt. Physische GT-Taster arbeiten unabhängig von IP-Symcon weiter und werden von Symcon nicht nachgeregelt.
+Die Bibliothek bildet LCN-Lichtbedienung so ab, dass **LCN-Pro und die physischen GT-Taster maßgeblich bleiben**. Symcon sendet bei EIN/AUS nur den programmierten virtuellen LCN-Kurzbefehl und regelt anschließend nichts nach.
 
-## Enthaltene Instanzen
+## Updateprinzip
 
-### 1. LCN Licht (`LCNLight`)
+Die Bibliotheks-GUIDs, Modul-GUIDs und Prefixe bleiben unverändert. Für ein Update kann deshalb der **gesamte Inhalt des lokalen GitHub-Repository-Ordners** durch den Inhalt dieser Version ersetzt werden. Danach in GitHub Desktop committen/pushen und in IP-Symcon die Bibliothek aktualisieren.
+
+Ein Bibliotheksupdate löst **keine Lichtschaltung** aus. Neue interne Attribute werden über `Migrate()` ergänzt; neue sichtbare Statusvariablen werden in `ApplyChanges()` angelegt.
+
+## 1. LCN Licht (`LCNLight`)
 
 Für eine einzelne Leuchte.
 
 Konfiguration:
 
-- **LCN-Sendemodul (Splitter)** – das LCN-Modul, über das der virtuelle Tastenbefehl gesendet wird
+- **LCN-Sendemodul** – das native LCN-Modul, über das der virtuelle Tastenbefehl gesendet wird
 - **Tastentabelle A–D**
 - **Taste 1–8**
-- **LCN-Ausgang** – native LCN-Geräteinstanz des Ausgangs
+- **LCN-Ausgang** – native LCN-Ausgangs-/Geräteinstanz
 - **Dimmbar: Ja/Nein**
-- optional eine manuell gewählte Rückmeldevariable; normalerweise wird sie automatisch erkannt
+- optional eine manuelle Rückmeldevariable für Sonderfälle
 
 Verhalten:
 
-- Tippen auf die Lichtkachel: virtueller **KURZ**-Tastenbefehl an LCN
-- EIN/AUS/Memory/Rampen bleiben in **LCN-Pro**
-- bei `Dimmbar = Ja` kann in der Kachel mit einem kleinen Schalter der 0–100-%-Slider eingeblendet werden
-- der Slider setzt den LCN-Ausgang einmalig auf den gewünschten Prozentwert
-- anschließend gibt es **keine Sollwert-Nachführung** durch Symcon
-- Änderungen über GT8 werden über die echte LCN-Rückmeldung in der Kachel angezeigt
+- Tippen auf die Lichtkachel: genau ein virtueller **KURZ**-Tastenbefehl an LCN
+- EIN/AUS, Memory und die am GT8 verwendeten Rampen bleiben in **LCN-Pro**
+- keine optimistische Statusänderung nach einem Symcon-Befehl; der echte LCN-Istwert bleibt die Wahrheit
+- native LCN-Rückmeldungen `INTENSITY` und `STATUS` werden bevorzugt automatisch erkannt und parallel ausgewertet
+- asynchron eintreffende `STATUS`-/`INTENSITY`-Telegramme erzeugen keinen absichtlichen kurzen 0-%-/AUS-Zwischenzustand
+- Namensänderungen der Instanz werden in der Kachel ohne Neuaufbau übernommen
 
-### 2. LCN Lichtgruppe (`LCNLightGroup`)
+### Dimmbar
 
-Fasst mehrere `LCNLight`-Instanzen zusammen.
+Bei `Dimmbar = Ja` erscheint in der Kachel der kleine Schalter **Dimmen**. Erst danach wird der lange horizontale 0–100-%-Slider eingeblendet.
 
-- `EIN`: nur Leuchten, die laut echter Rückmeldung AUS sind, erhalten ihren normalen KURZ-/Memory-Befehl
-- `AUS`: nur Leuchten, die laut echter Rückmeldung EIN sind, erhalten ihren normalen KURZ-/Memory-Befehl
-- zwischen tatsächlich notwendigen Einzelbefehlen liegen intern **50 ms**
-- keine Gruppen-Helligkeit, kein 100-%-Panikwert und keine Sollwert-Nachführung
+Der Slider setzt den LCN-Ausgang **einmalig** auf den gewählten Prozentwert. Es gibt:
 
-Damit eignet sich eine Gruppe z. B. für **Paniklicht EIN**, ohne die LCN-Memory-Dimmwerte durch einen 100-%-Befehl zu ersetzen.
+- keine Rampeneinstellung im Modul
+- keinen gespeicherten Symcon-Sollwert
+- keine Nachregelung
+- keine 100-%-Erzwingung
 
-### 3. LCN Befehl (`LCNCommand`)
+Die Einblendung des Dimmers ist nur ein lokaler UI-Zustand und verbraucht keine IP-Symcon-Variable.
 
-Universeller virtueller LCN-Kurzbefehl ohne Ausgang und ohne Rückmeldung.
+## Sichtbare Variablen
+
+`LCN Licht` verwendet bewusst nur die nötigen Variablen:
+
+- **nicht dimmbar:** `Status` (Boolean)
+- **dimmbar:** `Status` (Boolean) + `Helligkeit` (Integer 0–100 %)
+
+Die Variablen sind echte Modulvariablen im Objektbaum. Hilfszustände werden ausschließlich als interne Attribute gehalten.
+
+## 2. LCN Lichtgruppe (`LCNLightGroup`)
+
+Fasst mehrere vorhandene `LCNLight`-Instanzen zusammen.
+
+- `EIN`: nur Leuchten, die laut gültiger Rückmeldung AUS sind, erhalten ihren normalen LCN-KURZ-/Memory-Befehl
+- `AUS`: nur Leuchten, die laut gültiger Rückmeldung EIN sind, erhalten ihren normalen LCN-KURZ-/Memory-Befehl
+- bei unbekanntem Zustand wird **nicht blind getoggelt**
+- zwischen tatsächlich gesendeten Einzeltelegrammen liegen **50 ms**
+- keine Gruppenhelligkeit und insbesondere **kein 100-%-Panikwert**
+
+Damit eignet sich die Gruppe z. B. für **Paniklicht EIN**, ohne LCN-Memory-Dimmwerte zu verändern.
+
+Die Gruppe besitzt nur eine sichtbare Integer-Statusvariable (`0 = AUS`, `1 = EIN`, `2 = GEMISCHT`, `3 = UNBEKANNT`).
+
+## 3. LCN Befehl (`LCNCommand`)
+
+Universeller virtueller LCN-Kurzbefehl **ohne Ausgang und ohne Statusvariable**.
 
 Geeignet z. B. für ein bereits in LCN-Pro programmiertes **Zentral AUS**:
 
 - Sendemodul auswählen
 - Tastentabelle auswählen
 - Taste auswählen
-- Kachel löst nur diesen einen LCN-Kurzbefehl aus
-
-## Variablenverbrauch
-
-Die Bibliothek erzeugt in Version 0.1.0 **keine zusätzlichen Statusvariablen**.
-
-Die `LCNLight`-Kachel liest die bereits vorhandene native LCN-Ausgangsrückmeldung. Die HTML-Kacheln werden direkt über das IP-Symcon HTML-SDK aktualisiert. Dadurch werden keine doppelten Status-/Helligkeitsvariablen angelegt.
+- die Kachel sendet nur diesen einen LCN-Kurzbefehl
 
 ## LCN-Kurzbefehl
 
-Das Modul erzeugt für virtuelle Tasten das 12-stellige TS-Datenfeld. Beispiel:
+Das Modul erzeugt das 12-stellige TS-Datenfeld. Beispiel:
 
-- Tabelle A, Taste 3 -> `TS K---00100000`
+- Tabelle A, Taste 3 → `TS K---00100000`
 
-Vor dem Anlegen vieler Instanzen zuerst **eine einzelne Testleuchte** verwenden und im Debug prüfen, ob der erwartete LCN-Kurzbefehl ankommt.
+## Rückmeldung / Diagnose
 
-## Dimmer-Slider und Rampen
+Bei einem nativen LCN-Ausgang werden zuerst die Idents **`INTENSITY`** und **`STATUS`** gesucht. Falls die automatische Erkennung bei einer speziellen Instanz nicht passt, kann im Konfigurationsformular eine Rückmeldevariable manuell festgelegt werden.
 
-Es gibt bewusst **keinen Rampenparameter** in der Modulkonfiguration.
+Die Schaltkachel darf auch bei noch unbekannter Rückmeldung einen normalen KURZ-Tastendruck senden – genau wie ein physischer Taster. Eine **definierte Gruppenaktion EIN/AUS** wird bei unbekanntem Zustand dagegen nicht durch blindes Toggeln ersetzt.
 
-Der normale EIN/AUS-Befehl läuft über die in LCN-Pro programmierte Taste und damit über die dort hinterlegte Memory-/Rampenlogik.
+Die Schaltfläche **LCN-Status jetzt abfragen** löst bewusst nur auf Anforderung `LCN_RequestStatus()` aus. Bei Bibliotheksupdates werden keine massenhaften Statusabfragen und keine Hardwarebefehle automatisch erzeugt.
 
-Für einen frei gewählten Sliderwert verlangt die IP-Symcon-Funktion `LCN_SetIntensity()` technisch einen Rampenparameter. Das Modul verwendet intern fest `0` (= sofort) und stellt diesen Wert nicht als Konfiguration bereit. Dadurch wird keine zweite Rampenlogik in Symcon gepflegt.
-
-## Installation als lokale Bibliothek
-
-1. Ordner `IPSymcon-LCNLightControl` in den IP-Symcon-Modulordner kopieren.
-2. Module neu laden bzw. IP-Symcon neu starten.
-3. Instanz **LCN Licht** anlegen.
-4. Erst eine einzelne Leuchte konfigurieren und testen.
-5. Danach weitere Leuchten, Gruppen und ggf. **LCN Befehl** für Zentralfunktionen anlegen.
-
-## Empfohlener erster Test
+## Empfohlener Test nach dem Update
 
 Für das Beispiel `M31 / A3 / Ausgang 1`:
 
-1. `LCN Licht` anlegen.
-2. Sendemodul = native LCN-Splitterinstanz von M31.
-3. Tabelle = `A`.
-4. Taste = `3`.
-5. Ausgang = native LCN-Ausgangsinstanz für Ausgang 1.
-6. Dimmbar aktivieren.
-7. Übernehmen.
-8. Prüfen, ob die Kachel den tatsächlichen Ausgangszustand anzeigt.
-9. Einmal auf das Lampensymbol tippen und prüfen, ob sich die Leuchte exakt wie bei GT8-KURZ verhält.
-10. GT8 betätigen und prüfen, ob die Kachel anschließend nur den neuen Zustand übernimmt.
-11. Erst danach den optionalen Slider testen.
+1. vorhandene Bibliothek auf 0.2.0 aktualisieren
+2. vorhandene `LCN Licht`-Instanz öffnen und **Übernehmen**
+3. prüfen, ob unter der Instanz `Status` und bei dimmbarer Leuchte zusätzlich `Helligkeit` sichtbar sind
+4. prüfen, ob der aktuelle LCN-Zustand korrekt übernommen wird
+5. GT8 kurz betätigen und Status/Kachel beobachten
+6. über die Kachel EIN/AUS testen
+7. erst danach **Dimmen** einblenden und einen einzelnen Prozentwert testen
+8. anschließend wieder am GT8 bedienen; Symcon darf den GT8-Wert nicht zurückstellen
 
-## Sicherheit / Verhalten bei fehlender Rückmeldung
+## Tests im Repository
 
-Ein manueller Kacheldruck (`Toggle`) kann den konfigurierten virtuellen LCN-Tastenbefehl auch dann senden, wenn keine Rückmeldung erkannt wird.
+Unter `tests/` liegen Regressionstests für:
 
-Eine **definierte Gruppenaktion EIN/AUS** wird für eine Leuchte ohne gültige Rückmeldung dagegen nicht ausgeführt. Das verhindert, dass ein unbekannter Zustand durch einen Toggle versehentlich in die falsche Richtung geschaltet wird.
+- TS-Tastencodierung
+- unveränderte GUIDs/Prefixe und Bibliotheksstruktur
+- Rückmeldeverarbeitung `STATUS` + `INTENSITY`
+- kein optimistisches Zurückschreiben eines Slider-Sollwerts
+- Vermeidung kurzer 0-%-/AUS-Anzeigen bei asynchroner LCN-Rückmeldung
+- Gruppen-EIN/AUS ohne 100-%-Befehl
+- Zentralbefehl
+- Syntax-/Strukturprüfung der Bibliothek

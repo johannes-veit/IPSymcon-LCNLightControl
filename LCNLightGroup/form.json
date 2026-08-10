@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "Hier werden bereits konfigurierte 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe setzt keine Dimmwerte. EIN/AUS wird über den normalen LCN-Memory-Kurzbefehl der jeweiligen Leuchte ausgeführt."
+      "caption": "Hier werden vorhandene 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe setzt keine Dimmwerte. Jede Leuchte behält ihren LCN-Memorywert."
     },
     {
       "type": "List",
@@ -25,7 +25,7 @@
     },
     {
       "type": "Label",
-      "caption": "Bus-Entzerrung: Zwischen tatsächlich notwendigen Einzelbefehlen liegen intern 50 ms. Bereits im gewünschten Zustand befindliche Leuchten erhalten keinen Befehl."
+      "caption": "Zwischen tatsächlich nötigen LCN-Telegrammen liegen intern 50 ms. Bereits passende Leuchten erhalten keinen Befehl. Die Gruppe setzt niemals 100 %, sondern nutzt ausschließlich die normalen Memory-Kurzbefehle der Einzellichter."
     }
   ],
   "actions": [
@@ -46,7 +46,15 @@
     }
   ],
   "status": [
-    {"code": 102, "icon": "active", "caption": "Aktiv"},
-    {"code": 104, "icon": "inactive", "caption": "Keine Lichter ausgewählt"}
+    {
+      "code": 102,
+      "icon": "active",
+      "caption": "Aktiv"
+    },
+    {
+      "code": 104,
+      "icon": "inactive",
+      "caption": "Keine Lichter ausgewählt"
+    }
   ]
 }
