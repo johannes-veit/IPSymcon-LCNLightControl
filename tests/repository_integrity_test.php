@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.3.2', 'Bibliotheksversion muss 0.3.2 sein');
+check(($library['version'] ?? null) === '0.4.0', 'Bibliotheksversion muss 0.4.0 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -32,20 +32,23 @@ foreach ($modules as $folder => $expected) {
 }
 
 $light = (string) file_get_contents($root . '/LCNLight/module.php');
+$form = (string) file_get_contents($root . '/LCNLight/form.json');
 check(str_contains($light, 'SetVisualizationType(0)'), 'LCNLight muss native Symcon-Visualisierung verwenden');
-check(!str_contains($light, 'SetVisualizationType(1)'), 'LCNLight darf keine eigene HTML-Kachel mehr aktivieren');
+check(!str_contains($light, 'SetVisualizationType(1)'), 'LCNLight darf keine eigene HTML-Kachel aktivieren');
 check(!preg_match('/(?<![A-Za-z0-9_])LCN_SetIntensity\s*\(/', preg_replace('/\/\/.*$/m', '', $light)), 'LCNLight darf LCN_SetIntensity nicht verwenden');
-check(!str_contains($light, 'RequestAction($intensityVariable'), 'LCNLight darf nicht über die native INTENSITY-Aktion dimmen');
+check(!str_contains($light, 'RequestAction($intensityVariable'), 'LCNLight darf nicht über native Intensity-RequestAction dimmen');
 check(str_contains($light, "LCN_SendCommand(\$sendModule, \$function, \$data)"), 'Direkter PCK-Dimmpfad fehlt');
 check(str_contains($light, "sprintf('DI%03d000'"), 'PCK 0..100% ohne Modul-Rampenparameter fehlt');
-check(str_contains($light, 'LCN_RequestStatus($sendModule)'), 'Manuelle offizielle LCN_RequestStatus-Abfrage fehlt');
-check(!str_contains($light, 'RegisterTimer('), 'LCNLight darf keine Timer für Befehlsnachführung verwenden');
-check(str_contains($light, "MaintainVariable('DimmerVisible'"), 'Native Dimmen-Einblendung fehlt');
-check(str_contains($light, 'IPS_SetHidden'), 'Native Helligkeitsvariable muss ein-/ausblendbar sein');
-check(str_contains($light, 'IPS_GetInstanceListByModuleID(self::LCN_UNIT_MODULE_ID)'), 'LCN-Unit muss unabhängig vom Objektbaum global gefunden werden');
-check(str_contains($light, "['ConnectionID']"), 'LCN-Unit muss über ConnectionID dem gewählten LCN-Modul zugeordnet werden');
-check(str_contains($light, 'ResolveStatusVariable'), 'Optionale native STATUS-Rückmeldung muss ausgewertet werden');
-check(str_contains($light, '$on = $statusKnown ? $statusOn : ($level > 0);'), 'Ohne STATUS muss INTENSITY > 0 den EIN-Zustand liefern');
+check(str_contains($light, 'LCN_RequestStatus($sendModule)'), 'Manuelle LCN_RequestStatus-Abfrage fehlt');
+check(!str_contains($light, 'RegisterTimer('), 'LCNLight darf keine periodischen Timer verwenden');
+check(!str_contains($light, 'IPS_GetInstanceListByModuleID'), 'Automatische globale LCN-Rückmeldesuche muss entfernt sein');
+check(!str_contains($light, 'ResolveStatusVariable'), 'Zweite STATUS-Rückmeldung darf nicht mehr ausgewertet werden');
+check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
+check(str_contains($light, '$this->ApplyFeedbackLevel($level, time());'), 'Dimmer muss erfolgreichen Zielwert lokal spiegeln');
+check(str_contains($light, '$Data[1] === false'), 'Unveränderte VM_UPDATE-Wiederholungen müssen ignoriert werden');
+check(str_contains($light, 'IsValidNativeIntensityVariable'), 'Manuelle Feedbackvariable muss streng validiert werden');
+check(str_contains($form, 'Rückmeldung wird bewusst nicht mehr automatisch gesucht'), 'Formular muss manuelle Rückmeldung erklären');
+check(!str_contains($form, 'Native LCN-Ausgangsinstanz für Rückmeldung'), 'Alte automatische/OutputInstance-Auswahl darf nicht mehr sichtbar sein');
 
 $group = (string) file_get_contents($root . '/LCNLightGroup/module.php');
 check(!str_contains($group, 'LCN_SetIntensity'), 'Lichtgruppe darf keine 100%-/Helligkeitsbefehle senden');

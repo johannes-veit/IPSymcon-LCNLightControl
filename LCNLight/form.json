@@ -18,22 +18,10 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {
-                  "caption": "A",
-                  "value": "A"
-                },
-                {
-                  "caption": "B",
-                  "value": "B"
-                },
-                {
-                  "caption": "C",
-                  "value": "C"
-                },
-                {
-                  "caption": "D",
-                  "value": "D"
-                }
+                {"caption": "A", "value": "A"},
+                {"caption": "B", "value": "B"},
+                {"caption": "C", "value": "C"},
+                {"caption": "D", "value": "D"}
               ]
             },
             {
@@ -61,28 +49,27 @@
     },
     {
       "type": "ExpansionPanel",
-      "caption": "Rückmeldung / Diagnose",
-      "expanded": false,
+      "caption": "Rückmeldung",
+      "expanded": true,
       "items": [
         {
           "type": "Label",
-          "caption": "Für LCN-Ausgänge ist die native INTENSITY-Variable die maßgebliche Rückmeldung: 0 % = AUS, >0 % = EIN. Das Modul sucht die zum gewählten LCN-Modul und Ausgang passende native LCN-Unit automatisch über ihre Instanzverbindung. Nur wenn dies nicht gelingt, Ausgangsinstanz bzw. INTENSITY-Variable manuell auswählen."
-        },
-        {
-          "type": "SelectInstance",
-          "name": "OutputInstance",
-          "caption": "Native LCN-Ausgangsinstanz für Rückmeldung (optional / Auto)"
+          "caption": "Rückmeldung wird bewusst nicht mehr automatisch gesucht. Bitte die native IP-Symcon-LCN-Variable 'Intensität / Intensity' des zugehörigen Ausgangs auswählen. Diese eine Variable ist alleinige Ist-Rückmeldung für EIN/AUS und 0–100 %."
         },
         {
           "type": "SelectVariable",
           "name": "FeedbackVariable",
-          "caption": "Manuelle INTENSITY-Rückmeldung (optional / Auto)"
+          "caption": "LCN Intensität / Intensity"
+        },
+        {
+          "type": "Label",
+          "caption": "Wichtig: Nicht die Status- oder Helligkeitsvariable dieser LCN-Light-Control-Instanz auswählen, sondern die native Variable unter der originalen LCN-Ausgangsinstanz. Eine falsche Auswahl wird vom Modul abgewiesen."
         }
       ]
     },
     {
       "type": "Label",
-      "caption": "EIN/AUS sendet nur den virtuellen LCN-Kurzbefehl. Der Dimmer sendet einen direkten PCK-Wert 0–100 % ohne eigene Rampeneinstellung. Die physische GT8-/LCN-Bedienung bleibt maßgeblich; Symcon erzwingt keinen Sollwert."
+      "caption": "EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Der Dimmer sendet einmalig 0–100 % per PCK. Nach erfolgreichem Befehl aktualisiert das Modul seine eigene Visualisierung sofort. Jede echte Änderung der gewählten LCN-Intensity-Rückmeldung überschreibt diesen Wert wieder; damit bleibt die Bedienung am GT8 maßgeblich."
     }
   ],
   "actions": [
@@ -93,25 +80,19 @@
     },
     {
       "type": "Button",
-      "caption": "Gewählten Ausgangsstatus jetzt abfragen",
+      "caption": "LCN-Ausgangsstatus jetzt abfragen",
       "onClick": "LCL_RequestOutputStatus($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Gewählte INTENSITY jetzt übernehmen",
+      "onClick": "LCL_SyncFeedback($id);"
     }
   ],
   "status": [
-    {
-      "code": 102,
-      "icon": "active",
-      "caption": "Aktiv"
-    },
-    {
-      "code": 104,
-      "icon": "inactive",
-      "caption": "LCN-Modul noch nicht zugeordnet"
-    },
-    {
-      "code": 201,
-      "icon": "error",
-      "caption": "Keine passende LCN-Rückmeldung gefunden"
-    }
+    {"code": 102, "icon": "active", "caption": "Aktiv"},
+    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
+    {"code": 201, "icon": "error", "caption": "LCN-Intensity-Rückmeldung noch nicht ausgewählt"},
+    {"code": 202, "icon": "error", "caption": "Ausgewählte Rückmeldung ist keine native LCN-Intensity-Variable"}
   ]
 }
