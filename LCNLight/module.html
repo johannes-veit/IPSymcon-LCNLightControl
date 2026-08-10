@@ -1,3 +1,269 @@
-<!-- Version 0.3.0 uses the native IP-Symcon visualization (SetVisualizationType(0)).
-     This file is intentionally unused and only kept so full-folder updates overwrite
-     the old 0.2.x custom HTML tile. -->
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        * { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            width: 100%;
+            min-height: 100%;
+            background: transparent;
+            color: inherit;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-size: 16px;
+        }
+        button, input { font: inherit; }
+        .root {
+            width: 100%;
+            padding: 10px 14px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .row {
+            min-height: 52px;
+            display: grid;
+            grid-template-columns: minmax(92px, auto) 1fr;
+            align-items: center;
+            gap: 18px;
+        }
+        .row + .row { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+        .label {
+            min-width: 0;
+            font-size: 1rem;
+            font-weight: 400;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .right {
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 12px;
+        }
+        .state-text {
+            min-width: 34px;
+            text-align: right;
+            font-size: .9rem;
+            opacity: .68;
+        }
+        .switch {
+            position: relative;
+            width: 48px;
+            height: 28px;
+            flex: 0 0 auto;
+            cursor: pointer;
+        }
+        .switch input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .switch-track {
+            position: absolute;
+            inset: 3px 0;
+            border-radius: 999px;
+            background: color-mix(in srgb, currentColor 26%, transparent);
+            transition: background .14s ease;
+        }
+        .switch-knob {
+            position: absolute;
+            width: 28px;
+            height: 28px;
+            top: 0;
+            left: 0;
+            border-radius: 50%;
+            background: color-mix(in srgb, currentColor 72%, transparent);
+            box-shadow: 0 1px 4px rgba(0,0,0,.22);
+            transition: transform .14s ease, background .14s ease;
+        }
+        .switch input:checked ~ .switch-track {
+            background: color-mix(in srgb, currentColor 40%, transparent);
+        }
+        .switch input:checked ~ .switch-knob {
+            transform: translateX(20px);
+            background: currentColor;
+        }
+        .switch input:disabled ~ .switch-track,
+        .switch input:disabled ~ .switch-knob { opacity: .35; cursor: default; }
+
+        .dimmer-row {
+            grid-template-columns: minmax(92px, auto) minmax(0, 1fr);
+            padding-top: 2px;
+            padding-bottom: 2px;
+        }
+        .dimmer-controls {
+            min-width: 0;
+            display: grid;
+            grid-template-columns: minmax(120px, 1fr) 52px auto;
+            align-items: center;
+            gap: 12px;
+        }
+        .range {
+            width: 100%;
+            min-width: 0;
+            accent-color: currentColor;
+            cursor: pointer;
+        }
+        .range:disabled { opacity: .35; cursor: default; }
+        .value {
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+            opacity: .82;
+        }
+        .full-button {
+            height: 34px;
+            min-width: 66px;
+            padding: 0 12px;
+            border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+            border-radius: 8px;
+            background: color-mix(in srgb, currentColor 5%, transparent);
+            color: inherit;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .full-button:hover:not(:disabled) {
+            background: color-mix(in srgb, currentColor 10%, transparent);
+        }
+        .full-button:active:not(:disabled) { transform: translateY(1px); }
+        .full-button:disabled { opacity: .35; cursor: default; }
+        .hint {
+            margin-top: 1px;
+            font-size: .78rem;
+            opacity: .55;
+            text-align: right;
+        }
+        [hidden] { display: none !important; }
+
+        @media (max-width: 560px) {
+            .root { padding-left: 12px; padding-right: 12px; }
+            .row { grid-template-columns: 82px 1fr; gap: 10px; }
+            .dimmer-controls { grid-template-columns: minmax(80px, 1fr) 46px auto; gap: 8px; }
+            .full-button { min-width: 60px; padding: 0 9px; }
+        }
+    </style>
+</head>
+<body>
+<div class="root">
+    <div class="row">
+        <div class="label">Status</div>
+        <div class="right">
+            <span id="statusText" class="state-text">AUS</span>
+            <label class="switch" aria-label="Licht ein oder aus">
+                <input id="statusSwitch" type="checkbox">
+                <span class="switch-track"></span>
+                <span class="switch-knob"></span>
+            </label>
+        </div>
+    </div>
+
+    <div id="dimmerToggleRow" class="row" hidden>
+        <div class="label">Dimmen</div>
+        <div class="right">
+            <label class="switch" aria-label="Dimmer ein- oder ausblenden">
+                <input id="dimmerSwitch" type="checkbox">
+                <span class="switch-track"></span>
+                <span class="switch-knob"></span>
+            </label>
+        </div>
+    </div>
+
+    <div id="dimmerRow" class="row dimmer-row" hidden>
+        <div class="label">Helligkeit</div>
+        <div>
+            <div class="dimmer-controls">
+                <input id="brightness" class="range" type="range" min="0" max="100" step="1" value="0" aria-label="Helligkeit 0 bis 100 Prozent">
+                <span id="brightnessValue" class="value">0 %</span>
+                <button id="fullButton" class="full-button" type="button" title="Helligkeit auf 100 Prozent setzen">100 %</button>
+            </div>
+            <div id="spotHint" class="hint" hidden>0 % = kleinste nutzbare Dimmstufe</div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let state = %%INITIAL_DATA%%;
+
+    const statusSwitch = document.getElementById('statusSwitch');
+    const statusText = document.getElementById('statusText');
+    const dimmerToggleRow = document.getElementById('dimmerToggleRow');
+    const dimmerSwitch = document.getElementById('dimmerSwitch');
+    const dimmerRow = document.getElementById('dimmerRow');
+    const brightness = document.getElementById('brightness');
+    const brightnessValue = document.getElementById('brightnessValue');
+    const fullButton = document.getElementById('fullButton');
+    const spotHint = document.getElementById('spotHint');
+
+    function clamp(value) {
+        const number = Number(value);
+        if (!Number.isFinite(number)) return 0;
+        return Math.max(0, Math.min(100, Math.round(number)));
+    }
+
+    function render(next) {
+        state = Object.assign({}, state || {}, next || {});
+
+        const on = Boolean(state.status);
+        const dimmable = Boolean(state.dimmable);
+        const visible = dimmable && Boolean(state.dimmerVisible);
+        const level = clamp(state.brightness);
+        const canControl = Boolean(state.canControl);
+
+        statusSwitch.checked = on;
+        statusSwitch.disabled = !canControl;
+        statusText.textContent = on ? 'EIN' : 'AUS';
+
+        dimmerToggleRow.hidden = !dimmable;
+        dimmerSwitch.checked = visible;
+        dimmerSwitch.disabled = !canControl;
+
+        dimmerRow.hidden = !visible;
+        brightness.value = String(level);
+        brightness.disabled = !canControl;
+        brightnessValue.textContent = `${level} %`;
+        fullButton.disabled = !canControl;
+        spotHint.hidden = Number(state.lightType) !== 0;
+    }
+
+    statusSwitch.addEventListener('change', () => {
+        const desired = statusSwitch.checked;
+        requestAction('Status', desired);
+    });
+
+    dimmerSwitch.addEventListener('change', () => {
+        const visible = dimmerSwitch.checked;
+        requestAction('DimmerVisible', visible);
+        render({dimmerVisible: visible});
+    });
+
+    brightness.addEventListener('input', () => {
+        brightnessValue.textContent = `${clamp(brightness.value)} %`;
+    });
+
+    brightness.addEventListener('change', () => {
+        requestAction('Brightness', clamp(brightness.value));
+    });
+
+    fullButton.addEventListener('click', () => {
+        brightness.value = '100';
+        brightnessValue.textContent = '100 %';
+        requestAction('Brightness', 100);
+    });
+
+    function handleMessage(message) {
+        try {
+            render(typeof message === 'string' ? JSON.parse(message) : message);
+        } catch (error) {
+            // Letzte gültige Darstellung beibehalten.
+        }
+    }
+
+    render(state);
+</script>
+</body>
+</html>

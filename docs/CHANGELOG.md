@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+- Visualisierung von `LCN Licht` als kompakte HTML-SDK-Kachel im Symcon-Stil.
+- Vorhandene EIN/AUS-Schalterlogik unverändert; Status wird weiterhin über den LCN-Kurzbefehl geschaltet.
+- Dimmer bleibt optional ein-/ausblendbar.
+- Neuer `100 %`-Button direkt rechts neben dem Helligkeitsregler; verwendet denselben `SetLevel(100)`-Pfad wie der Slider.
+- Keine zusätzliche Symcon-Variable für den 100-%-Button.
+- Instanzname wird nicht im HTML wiederholt, damit Symcons eigener Kacheltitel ohne Überlagerung sichtbar bleibt.
+
 ## 0.5.0
 
 - Auswahl **Leuchtmittel / Dimmart** für dimmbare Leuchten ergänzt

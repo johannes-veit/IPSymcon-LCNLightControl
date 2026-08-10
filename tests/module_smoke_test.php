@@ -147,7 +147,10 @@ $light->SetTestProperty('LightType', 1); // AO1R: linear 0..100 %
 $light->SetTestProperty('FeedbackVariable', 301);
 $light->ApplyChanges();
 
-assertTrue(($GLOBALS['SIM']['instances'][1000]['visualizationType'] ?? -1) === 0, 'LCNLight muss native Symcon-Visualisierung verwenden');
+assertTrue(($GLOBALS['SIM']['instances'][1000]['visualizationType'] ?? -1) === 2, 'LCNLight muss HTML-SDK in Kachel und Vollbild verwenden');
+$tile = $light->GetVisualizationTile();
+assertTrue(str_contains($tile, 'id="fullButton"'), 'Visualisierung muss den 100%-Button enthalten');
+assertTrue(str_contains($tile, "requestAction('Brightness', 100)"), '100%-Button muss Brightness=100 auslösen');
 assertTrue(($GLOBALS['SIM']['instances'][1000]['status'] ?? 0) === 102, 'Manuelle native Intensity muss als gültige Rückmeldung akzeptiert werden');
 assertTrue($light->GetFeedbackVariableID() === 301, 'Exakt manuell gewählte Intensity muss verwendet werden');
 assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Intensity=55 muss EIN ergeben');
