@@ -496,7 +496,21 @@ class LCNLight extends IPSModuleStrict
             $this->EnableAction('DimmerVisible');
             $visible = (bool) $this->GetValue('DimmerVisible');
 
-            $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, '~Intensity.100', 30, true);
+            // Eigene Slider-Darstellung ohne Usage=Intensität. Dadurch qualifiziert sich
+            // die Instanz nicht mehr automatisch für die native Sammeldarstellung "Licht".
+            // Diese würde zusätzliche Bedienelemente wie unseren 100-%-Button ausblenden.
+            // Der Wert und die Variablenaktion bleiben unverändert 0..100 %.
+            $brightnessPresentation = [
+                'PRESENTATION' => '{6B9CAEEC-5958-C223-30F7-BD36569FC57A}', // Slider
+                'MIN'          => 0,
+                'MAX'          => 100,
+                'STEP_SIZE'    => 1,
+                'USAGE_TYPE'   => 5, // Keine zusammengefasste Verwendung
+                'SUFFIX'       => ' %',
+                'PERCENTAGE'   => true,
+                'ICON'         => 'Intensity'
+            ];
+            $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, $brightnessPresentation, 30, true);
             if ($createdBrightness) {
                 $this->SetValue('Brightness', 0);
             }

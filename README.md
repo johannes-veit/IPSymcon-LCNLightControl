@@ -1,8 +1,8 @@
 # LCN Light Control für IP-Symcon 9
 
-## Version 0.5.1
+## Version 0.5.2
 
-Version 0.5.1 ergänzt für dimmbare Leuchten eine Auswahl der **Leuchtmittel-/Dimmart**. Damit kann dieselbe Symcon-Visualisierung 0–100 % verwenden, obwohl unterschiedliche LCN-/Leuchtmittel-Kombinationen einen unterschiedlichen technisch nutzbaren Ausgangsbereich haben.
+Version 0.5.2 ergänzt für dimmbare Leuchten eine Auswahl der **Leuchtmittel-/Dimmart**. Damit kann dieselbe Symcon-Visualisierung 0–100 % verwenden, obwohl unterschiedliche LCN-/Leuchtmittel-Kombinationen einen unterschiedlichen technisch nutzbaren Ausgangsbereich haben.
 
 Die in Version 0.4.0 stabilisierte Grundlogik bleibt erhalten:
 
@@ -135,7 +135,7 @@ Der komplette Inhalt dieses Ordners kann wieder den Inhalt des lokalen GitHub-Re
 2. 0 %, 50 % und 100 % testen.
 3. Die Werte müssen 1:1 an LCN gesendet und 1:1 zurückgemeldet werden.
 
-## Regressionstests 0.5.1
+## Regressionstests 0.5.2
 
 Geprüft werden unter anderem:
 
@@ -151,7 +151,7 @@ Geprüft werden unter anderem:
 - keine Änderung an Lichtgruppen- oder Zentralbefehlslogik
 - keine Verwendung von `LCN_SetIntensity()` oder nativer `RequestAction()` für das Dimmen
 
-## Neu in 0.5.1
+## Neu in 0.5.2
 
 Bei dimmbaren Leuchten besitzt die Visualisierung jetzt rechts neben dem Helligkeitsregler einen direkten **100-%-Button**. Er setzt die visuelle Helligkeit über denselben geprüften Dimmweg wie der Slider auf 100 %. Für 230-V-LED-Spots entspricht dies LCN 100 %, beim AO1R ebenfalls 100 %. Der Button benötigt keine zusätzliche Symcon-Variable.
 

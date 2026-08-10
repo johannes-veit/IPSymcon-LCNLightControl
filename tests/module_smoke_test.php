@@ -42,7 +42,7 @@ class IPSModuleStrict
     protected function WriteAttributeInteger(string $n, int $v): void { $this->attributes[$n] = $v; }
     protected function WriteAttributeString(string $n, string $v): void { $this->attributes[$n] = $v; }
     protected function WriteAttributeBoolean(string $n, bool $v): void { $this->attributes[$n] = $v; }
-    protected function MaintainVariable(string $ident, string $name, int $type, string $profile, int $pos, bool $keep): bool {
+    protected function MaintainVariable(string $ident, string $name, int $type, mixed $profile, int $pos, bool $keep): bool {
         if ($keep) {
             $created = !isset($this->idents[$ident]);
             $this->makeVar($ident, $name, $type, $type === 0 ? false : 0, $profile);
@@ -55,7 +55,7 @@ class IPSModuleStrict
         }
         return false;
     }
-    private function makeVar(string $ident, string $name, int $type, mixed $default, string $profile): void {
+    private function makeVar(string $ident, string $name, int $type, mixed $default, mixed $profile): void {
         if (isset($this->idents[$ident])) return;
         $id = ++$GLOBALS['SIM']['nextVar'];
         $this->idents[$ident] = $id;

@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.1', 'Bibliotheksversion muss 0.5.1 sein');
+check(($library['version'] ?? null) === '0.5.2', 'Bibliotheksversion muss 0.5.2 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -60,7 +60,10 @@ $html = (string) file_get_contents($root . '/LCNLight/module.html');
 check($html !== '', 'LCNLight/module.html fehlt');
 check(str_contains($html, 'id="fullButton"'), '100%-Button fehlt in der Lichtvisualisierung');
 check(str_contains($html, "requestAction('Brightness', 100)"), '100%-Button muss exakt den vorhandenen Brightness-Aktionspfad mit 100 verwenden');
-check(str_contains($html, 'class="dimmer-controls"'), 'Gemeinsame Zeile für Slider und 100%-Button fehlt');
+check(str_contains($html, 'class="control-layout"'), 'Gemeinsames Layout für Rundregler und 100%-Button fehlt');
+check(str_contains($html, 'class="gauge-svg"'), 'Runder Dimmregler fehlt');
+check(str_contains($html, 'class="power"'), 'Mittiger EIN/AUS-Button fehlt');
+check(str_contains($light, "'USAGE_TYPE'   => 5"), 'Helligkeitsvariable darf native Licht-Sammeldarstellung nicht mehr erzwingen');
 check(str_contains($light, 'GetVisualizationTile'), 'HTML-SDK GetVisualizationTile fehlt');
 check(str_contains($light, 'PublishVisualizationState'), 'Laufzeit-Aktualisierung der HTML-Kachel fehlt');
 check(!str_contains($light, "MaintainVariable('FullBrightness'"), '100%-Button darf keine zusätzliche Symcon-Variable verbrauchen');

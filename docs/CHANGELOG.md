@@ -1,3 +1,12 @@
+# 0.5.2
+
+- Visualisierung des Einzellichts an die gewünschte runde Symcon-Lichtoptik angepasst.
+- Zentraler EIN/AUS-Knopf und runder Dimmregler bleiben erhalten.
+- Neuer `100 %`-Schnellbutton direkt rechts neben dem Dimmregler.
+- `100 %` verwendet exakt denselben geprüften `Brightness`-Aktionspfad wie der Dimmer.
+- Native Sammeldarstellung `Licht` wird für die Modulinstanz nicht mehr automatisch gewählt, damit der zusätzliche Button nicht ausgeblendet wird.
+- Keine Änderung an LCN-Tastenlogik, Rückmeldung, Dimmkennlinie, Gruppen- oder Zentralfunktionen.
+
 # Changelog
 
 ## 0.5.1
