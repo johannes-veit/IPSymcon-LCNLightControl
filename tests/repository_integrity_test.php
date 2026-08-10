@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.2', 'Bibliotheksversion muss 0.5.2 sein');
+check(($library['version'] ?? null) === '0.5.4', 'Bibliotheksversion muss 0.5.4 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -33,7 +33,7 @@ foreach ($modules as $folder => $expected) {
 
 $light = (string) file_get_contents($root . '/LCNLight/module.php');
 $form = (string) file_get_contents($root . '/LCNLight/form.json');
-check(str_contains($light, 'SetVisualizationType(2)'), 'LCNLight muss HTML-SDK in Kachel und Vollbild verwenden');
+check(str_contains($light, 'SetVisualizationType(1)'), 'LCNLight muss HTML-SDK in Kachel und Vollbild verwenden');
 check(!str_contains($light, 'SetVisualizationType(0)'), 'LCNLight darf die eigene Visualisierung nicht deaktivieren');
 check(!preg_match('/(?<![A-Za-z0-9_])LCN_SetIntensity\s*\(/', preg_replace('/\/\/.*$/m', '', $light)), 'LCNLight darf LCN_SetIntensity nicht verwenden');
 check(!str_contains($light, 'RequestAction($intensityVariable'), 'LCNLight darf nicht über native Intensity-RequestAction dimmen');
@@ -58,10 +58,10 @@ check(str_contains($form, 'LED-Panel / Controller über LCN-AO1R'), 'Formularopt
 
 $html = (string) file_get_contents($root . '/LCNLight/module.html');
 check($html !== '', 'LCNLight/module.html fehlt');
-check(str_contains($html, 'id="fullButton"'), '100%-Button fehlt in der Lichtvisualisierung');
+check(str_contains($html, 'id="full100"'), '100%-Button fehlt in der Lichtvisualisierung');
 check(str_contains($html, "requestAction('Brightness', 100)"), '100%-Button muss exakt den vorhandenen Brightness-Aktionspfad mit 100 verwenden');
-check(str_contains($html, 'class="control-layout"'), 'Gemeinsames Layout für Rundregler und 100%-Button fehlt');
-check(str_contains($html, 'class="gauge-svg"'), 'Runder Dimmregler fehlt');
+check(str_contains($html, 'class="main-row"'), 'Gemeinsames Layout für Rundregler und 100%-Button fehlt');
+check(str_contains($html, 'class="dial-svg"'), 'Runder Dimmregler fehlt');
 check(str_contains($html, 'class="power"'), 'Mittiger EIN/AUS-Button fehlt');
 check(str_contains($light, "'USAGE_TYPE'   => 5"), 'Helligkeitsvariable darf native Licht-Sammeldarstellung nicht mehr erzwingen');
 check(str_contains($light, 'GetVisualizationTile'), 'HTML-SDK GetVisualizationTile fehlt');

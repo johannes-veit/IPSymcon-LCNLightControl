@@ -2,129 +2,150 @@
 <html lang="de">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <script src="/icons.js"></script>
     <style>
+        :root {
+            --accent-color: #00c7b0;
+            --content-color: #111111;
+            --card-color: transparent;
+            --base-font-size: 16px;
+        }
+
+        @font-face {
+            font-family: "Poppins";
+            src: url("/tile/assets/google_fonts/Poppins-Regular.ttf") format("truetype");
+            font-weight: 400;
+            font-style: normal;
+        }
+        @font-face {
+            font-family: "Poppins";
+            src: url("/tile/assets/google_fonts/Poppins-Bold.ttf") format("truetype");
+            font-weight: 700;
+            font-style: normal;
+        }
+
         * { box-sizing: border-box; }
         html, body {
             margin: 0;
             width: 100%;
             height: 100%;
-            min-height: 100%;
             overflow: hidden;
             background: transparent;
-            color: inherit;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--content-color);
+            font-family: "Poppins", system-ui, sans-serif;
+            font-size: var(--base-font-size);
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
         }
         button, input { font: inherit; color: inherit; }
         [hidden] { display: none !important; }
 
         .root {
-            --accent: #00c7b0;
             width: 100%;
             height: 100%;
-            min-height: 260px;
-            position: relative;
+            min-height: 250px;
             display: flex;
             flex-direction: column;
             justify-content: center;
-            padding: 8px 16px 12px;
+            overflow: hidden;
+            padding: 4px 10px 8px;
         }
 
-        .control-layout {
+        .main-row {
             width: 100%;
             flex: 1 1 auto;
             min-height: 210px;
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(250px, 390px) 92px minmax(0, 1fr);
+            grid-template-columns: minmax(220px, 440px) minmax(72px, 110px);
+            justify-content: center;
             align-items: center;
-            column-gap: 18px;
+            gap: clamp(8px, 2.5vw, 22px);
         }
 
-        .gauge-wrap {
-            grid-column: 2;
-            width: min(100%, 390px);
-            aspect-ratio: 1.18 / 1;
+        .dial {
             position: relative;
-            justify-self: center;
-            user-select: none;
+            width: min(100%, 440px);
+            aspect-ratio: 1.10 / 1;
+            justify-self: end;
             touch-action: none;
         }
 
-        .glow {
+        .halo {
             position: absolute;
-            inset: 3% 2% 0;
+            left: 11%;
+            right: 11%;
+            top: 8%;
+            bottom: 7%;
             border-radius: 50%;
-            background: radial-gradient(circle at 50% 52%, rgba(255,235,72,.62) 0%, rgba(255,235,72,.30) 43%, rgba(255,235,72,0) 72%);
-            opacity: 0;
-            transition: opacity .18s ease;
             pointer-events: none;
+            opacity: 0;
+            background: radial-gradient(circle at 50% 48%,
+                rgba(255, 238, 82, .90) 0%,
+                rgba(255, 238, 82, .58) 34%,
+                rgba(255, 238, 82, .20) 58%,
+                rgba(255, 238, 82, 0) 77%);
+            transition: opacity .18s ease;
         }
-        .glow.on { opacity: 1; }
 
-        .gauge-svg {
+        .dial-svg {
             position: absolute;
             inset: 0;
             width: 100%;
             height: 100%;
             overflow: visible;
-            cursor: pointer;
         }
-        .arc-track,
-        .arc-value,
-        .arc-hit {
+        .track, .value, .hit {
             fill: none;
             stroke-linecap: round;
         }
-        .arc-track {
-            stroke: color-mix(in srgb, currentColor 16%, transparent);
+        .track {
+            stroke: color-mix(in srgb, var(--content-color) 16%, transparent);
             stroke-width: 8;
         }
-        .arc-value {
-            stroke: var(--accent);
+        .value {
+            stroke: var(--accent-color);
             stroke-width: 8;
-            transition: stroke-dasharray .08s linear;
         }
-        .arc-hit {
+        .hit {
             stroke: transparent;
-            stroke-width: 44;
+            stroke-width: 48;
             pointer-events: stroke;
+            cursor: pointer;
         }
-        .arc-knob {
-            fill: var(--accent);
-            transition: cx .08s linear, cy .08s linear;
+        .knob {
+            fill: var(--accent-color);
             pointer-events: none;
         }
 
         .power {
             position: absolute;
             left: 50%;
-            top: 52%;
+            top: 51%;
             transform: translate(-50%, -50%);
-            width: clamp(88px, 31%, 120px);
+            width: clamp(90px, 30%, 126px);
             aspect-ratio: 1;
             border: 0;
             border-radius: 50%;
             display: grid;
             place-items: center;
-            background: var(--accent);
+            background: var(--accent-color);
             color: #fff;
             cursor: pointer;
-            box-shadow: none;
-            transition: transform .08s ease, filter .12s ease;
             z-index: 3;
+            transition: transform .08s ease, filter .12s ease, opacity .12s ease;
         }
-        .power:hover:not(:disabled) { filter: brightness(.96); }
         .power:active:not(:disabled) { transform: translate(-50%, -50%) scale(.97); }
-        .power:disabled { opacity: .4; cursor: default; }
-        .power i { font-size: clamp(42px, 14%, 58px); }
+        .power:hover:not(:disabled) { filter: brightness(.96); }
+        .power:disabled { opacity: .45; cursor: default; }
+        .power i { font-size: clamp(42px, 12vw, 62px); }
 
         .percent {
             position: absolute;
             left: 50%;
             bottom: 2.5%;
             transform: translateX(-50%);
-            font-size: clamp(28px, 8.5vw, 48px);
+            font-size: clamp(31px, 7.5vw, 51px);
             line-height: 1;
             font-weight: 400;
             white-space: nowrap;
@@ -132,117 +153,138 @@
             pointer-events: none;
         }
 
-        .full-button {
-            grid-column: 3;
+        .full100 {
             justify-self: start;
             align-self: center;
-            min-width: 82px;
-            height: 46px;
+            min-width: 78px;
+            height: 48px;
             padding: 0 12px;
-            border-radius: 10px;
-            border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
-            background: color-mix(in srgb, currentColor 4%, transparent);
+            border-radius: 12px;
+            border: 1px solid color-mix(in srgb, var(--content-color) 26%, transparent);
+            background: color-mix(in srgb, var(--card-color) 90%, var(--content-color) 4%);
+            color: var(--content-color);
             cursor: pointer;
-            font-size: 1rem;
-            font-weight: 500;
+            font-weight: 400;
             white-space: nowrap;
         }
-        .full-button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 9%, transparent); }
-        .full-button:active:not(:disabled) { transform: scale(.98); }
-        .full-button:disabled { opacity: .35; cursor: default; }
-
-        .dimmer-toggle-row {
-            flex: 0 0 auto;
-            min-height: 38px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 12px;
-            margin-top: -2px;
+        .full100:hover:not(:disabled) {
+            background: color-mix(in srgb, var(--accent-color) 10%, var(--card-color));
+            border-color: color-mix(in srgb, var(--accent-color) 45%, transparent);
         }
-        .dimmer-label { font-size: .92rem; opacity: .72; }
+        .full100:active:not(:disabled) { transform: scale(.97); }
+        .full100:disabled { opacity: .4; cursor: default; }
+
+        .dimmer-row {
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            min-height: 34px;
+            margin-top: -4px;
+        }
+        .dimmer-row span { opacity: .78; font-size: .90em; }
         .switch {
             position: relative;
             width: 42px;
             height: 24px;
             cursor: pointer;
-            flex: 0 0 auto;
         }
         .switch input { position: absolute; opacity: 0; pointer-events: none; }
         .switch-track {
             position: absolute;
-            inset: 2px 0;
+            left: 0; right: 0; top: 3px; bottom: 3px;
             border-radius: 999px;
-            background: color-mix(in srgb, currentColor 23%, transparent);
+            background: color-mix(in srgb, var(--content-color) 20%, transparent);
         }
         .switch-knob {
             position: absolute;
-            width: 24px;
-            height: 24px;
-            left: 0;
-            top: 0;
+            width: 24px; height: 24px;
+            left: 0; top: 0;
             border-radius: 50%;
-            background: color-mix(in srgb, currentColor 70%, transparent);
-            box-shadow: 0 1px 3px rgba(0,0,0,.22);
+            background: color-mix(in srgb, var(--content-color) 62%, var(--card-color));
+            box-shadow: 0 1px 3px rgba(0,0,0,.20);
             transition: transform .14s ease, background .14s ease;
+        }
+        .switch input:checked ~ .switch-track {
+            background: color-mix(in srgb, var(--accent-color) 35%, transparent);
         }
         .switch input:checked ~ .switch-knob {
             transform: translateX(18px);
-            background: var(--accent);
-        }
-        .switch input:checked ~ .switch-track {
-            background: color-mix(in srgb, var(--accent) 35%, transparent);
+            background: var(--accent-color);
         }
 
-        .nondimmable .control-layout {
-            grid-template-columns: 1fr minmax(180px, 260px) 1fr;
-        }
-        .nondimmable .gauge-wrap { grid-column: 2; aspect-ratio: 1; }
-        .nondimmable .gauge-svg,
+        .dimmer-hidden .dial-svg,
+        .dimmer-hidden .percent,
+        .dimmer-hidden .full100,
+        .nondimmable .dial-svg,
         .nondimmable .percent,
-        .nondimmable .full-button { display: none; }
+        .nondimmable .full100 {
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .dimmer-hidden .dial,
+        .nondimmable .dial {
+            aspect-ratio: 1 / 1;
+            max-width: 270px;
+            justify-self: center;
+        }
+        .dimmer-hidden .main-row,
+        .nondimmable .main-row {
+            grid-template-columns: minmax(190px, 280px);
+        }
+        .dimmer-hidden .power,
         .nondimmable .power { top: 50%; }
+        .dimmer-hidden .halo,
+        .nondimmable .halo { left: 4%; right: 4%; top: 4%; bottom: 4%; }
 
         @media (max-width: 620px) {
-            .root { padding-left: 8px; padding-right: 8px; }
-            .control-layout {
-                grid-template-columns: minmax(0, 1fr) minmax(215px, 320px) 72px minmax(0, 1fr);
-                column-gap: 8px;
+            .root { min-height: 230px; padding: 2px 5px 6px; }
+            .main-row {
+                grid-template-columns: minmax(188px, 1fr) 68px;
+                gap: 5px;
             }
-            .full-button {
-                min-width: 68px;
+            .dial { width: 100%; max-width: 340px; }
+            .full100 {
+                min-width: 64px;
                 height: 42px;
                 padding: 0 7px;
-                font-size: .9rem;
+                border-radius: 10px;
+                font-size: .86em;
             }
+            .power { width: clamp(82px, 29%, 108px); }
             .percent { font-size: clamp(27px, 9vw, 42px); }
+        }
+
+        @media (max-width: 390px) {
+            .main-row { grid-template-columns: minmax(170px, 1fr) 60px; }
+            .full100 { min-width: 58px; padding: 0 5px; font-size: .80em; }
+            .power { width: clamp(76px, 28%, 98px); }
         }
     </style>
 </head>
 <body>
 <div id="root" class="root">
-    <div class="control-layout">
-        <div id="gaugeWrap" class="gauge-wrap">
-            <div id="glow" class="glow"></div>
-            <svg id="gauge" class="gauge-svg" viewBox="0 0 360 305" role="slider" tabindex="0" aria-label="Helligkeit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <path id="arcTrack" class="arc-track" pathLength="100"></path>
-                <path id="arcValue" class="arc-value" pathLength="100"></path>
-                <path id="arcHit" class="arc-hit" pathLength="100"></path>
-                <circle id="arcKnob" class="arc-knob" r="15"></circle>
+    <div class="main-row">
+        <div id="dial" class="dial">
+            <div id="halo" class="halo"></div>
+            <svg id="gauge" class="dial-svg" viewBox="0 0 360 305" role="slider" tabindex="0" aria-label="Helligkeit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <path id="track" class="track" pathLength="100"></path>
+                <path id="value" class="value" pathLength="100"></path>
+                <path id="hit" class="hit" pathLength="100"></path>
+                <circle id="knob" class="knob" r="15"></circle>
             </svg>
-
-            <button id="powerButton" class="power" type="button" title="Licht ein oder aus" aria-label="Licht ein oder aus">
+            <button id="power" class="power" type="button" aria-label="Licht ein oder aus" title="Licht ein oder aus">
                 <i class="fa-light fa-power-off"></i>
             </button>
             <div id="percent" class="percent">0 %</div>
         </div>
-
-        <button id="fullButton" class="full-button" type="button" title="Helligkeit auf 100 Prozent setzen">100 %</button>
+        <button id="full100" class="full100" type="button" title="Auf 100 Prozent dimmen">100 %</button>
     </div>
 
-    <div id="dimmerToggleRow" class="dimmer-toggle-row" hidden>
-        <span class="dimmer-label">Dimmen</span>
-        <label class="switch" aria-label="Dimmer ein- oder ausblenden">
+    <div id="dimmerRow" class="dimmer-row" hidden>
+        <span>Dimmen</span>
+        <label class="switch" aria-label="Dimmen ein- oder ausblenden">
             <input id="dimmerSwitch" type="checkbox">
             <span class="switch-track"></span>
             <span class="switch-knob"></span>
@@ -251,22 +293,32 @@
 </div>
 
 <script>
+    const queryParameters = new URLSearchParams(window.location.search);
+    const rootStyle = document.documentElement.style;
+    const accent = queryParameters.get('accentcolor');
+    const text = queryParameters.get('textcolor');
+    const card = queryParameters.get('cardcolor');
+    const fontSize = Number(queryParameters.get('fontsize'));
+    if (accent) rootStyle.setProperty('--accent-color', `#${accent}`);
+    if (text) rootStyle.setProperty('--content-color', `#${text}`);
+    if (card) rootStyle.setProperty('--card-color', `#${card}`);
+    if (Number.isFinite(fontSize) && fontSize > 0) rootStyle.setProperty('--base-font-size', `${fontSize}px`);
+
     let state = %%INITIAL_DATA%%;
     let dragging = false;
     let dragValue = 0;
 
     const root = document.getElementById('root');
-    const glow = document.getElementById('glow');
-    const gaugeWrap = document.getElementById('gaugeWrap');
+    const halo = document.getElementById('halo');
     const gauge = document.getElementById('gauge');
-    const arcTrack = document.getElementById('arcTrack');
-    const arcValue = document.getElementById('arcValue');
-    const arcHit = document.getElementById('arcHit');
-    const arcKnob = document.getElementById('arcKnob');
-    const powerButton = document.getElementById('powerButton');
+    const track = document.getElementById('track');
+    const valuePath = document.getElementById('value');
+    const hit = document.getElementById('hit');
+    const knob = document.getElementById('knob');
+    const power = document.getElementById('power');
     const percent = document.getElementById('percent');
-    const fullButton = document.getElementById('fullButton');
-    const dimmerToggleRow = document.getElementById('dimmerToggleRow');
+    const full100 = document.getElementById('full100');
+    const dimmerRow = document.getElementById('dimmerRow');
     const dimmerSwitch = document.getElementById('dimmerSwitch');
 
     const CX = 180;
@@ -276,38 +328,31 @@
     const END = 400;
     const SWEEP = END - START;
 
-    function clamp(value) {
-        const number = Number(value);
-        if (!Number.isFinite(number)) return 0;
-        return Math.max(0, Math.min(100, Math.round(number)));
+    function clamp(v) {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return 0;
+        return Math.max(0, Math.min(100, Math.round(n)));
     }
-
-    function pointForAngle(degrees) {
-        const radians = degrees * Math.PI / 180;
-        return {
-            x: CX + R * Math.cos(radians),
-            y: CY + R * Math.sin(radians)
-        };
+    function point(angle) {
+        const rad = angle * Math.PI / 180;
+        return {x: CX + R * Math.cos(rad), y: CY + R * Math.sin(rad)};
     }
-
     function arcPath() {
-        const start = pointForAngle(START);
-        const end = pointForAngle(END);
-        return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${R} ${R} 0 1 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+        const a = point(START), b = point(END);
+        return `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} A ${R} ${R} 0 1 1 ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
     }
+    const path = arcPath();
+    track.setAttribute('d', path);
+    valuePath.setAttribute('d', path);
+    hit.setAttribute('d', path);
 
-    const fullArc = arcPath();
-    arcTrack.setAttribute('d', fullArc);
-    arcValue.setAttribute('d', fullArc);
-    arcHit.setAttribute('d', fullArc);
-
-    function setGauge(value) {
-        const level = clamp(value);
+    function paintLevel(v) {
+        const level = clamp(v);
         const angle = START + SWEEP * (level / 100);
-        const knob = pointForAngle(angle);
-        arcValue.style.strokeDasharray = `${level} ${100 - level}`;
-        arcKnob.setAttribute('cx', knob.x.toFixed(2));
-        arcKnob.setAttribute('cy', knob.y.toFixed(2));
+        const p = point(angle);
+        valuePath.style.strokeDasharray = `${level} ${100 - level}`;
+        knob.setAttribute('cx', p.x.toFixed(2));
+        knob.setAttribute('cy', p.y.toFixed(2));
         percent.textContent = `${level} %`;
         gauge.setAttribute('aria-valuenow', String(level));
     }
@@ -321,24 +366,21 @@
         const canControl = Boolean(state.canControl);
 
         root.classList.toggle('nondimmable', !dimmable);
-        glow.classList.toggle('on', on);
-        powerButton.disabled = !canControl;
-        powerButton.setAttribute('aria-pressed', on ? 'true' : 'false');
-
-        dimmerToggleRow.hidden = !dimmable;
+        root.classList.toggle('dimmer-hidden', dimmable && !visible);
+        dimmerRow.hidden = !dimmable;
         dimmerSwitch.checked = visible;
         dimmerSwitch.disabled = !canControl;
+        power.disabled = !canControl;
+        power.setAttribute('aria-pressed', on ? 'true' : 'false');
+        full100.disabled = !canControl;
 
-        gauge.style.visibility = visible || !dimmable ? 'visible' : 'hidden';
-        percent.style.visibility = visible ? 'visible' : 'hidden';
-        fullButton.hidden = !visible;
-        fullButton.disabled = !canControl;
-        gauge.style.pointerEvents = visible && canControl ? 'auto' : 'none';
-        setGauge(level);
+        const glow = on ? (0.20 + 0.72 * (level / 100)) : 0;
+        halo.style.opacity = glow.toFixed(3);
+        paintLevel(level);
     }
 
-    powerButton.addEventListener('click', (event) => {
-        event.stopPropagation();
+    power.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (!state.canControl) return;
         requestAction('Status', !Boolean(state.status));
     });
@@ -349,88 +391,76 @@
         render({dimmerVisible: visible});
     });
 
-    fullButton.addEventListener('click', () => {
+    full100.addEventListener('click', () => {
         if (!state.canControl) return;
-        setGauge(100);
+        paintLevel(100);
         requestAction('Brightness', 100);
     });
 
-    function valueFromPointer(event) {
+    function pointerValue(e) {
         const rect = gauge.getBoundingClientRect();
-        const x = (event.clientX - rect.left) * (360 / rect.width);
-        const y = (event.clientY - rect.top) * (305 / rect.height);
-        const dx = x - CX;
-        const dy = y - CY;
-        const radius = Math.sqrt(dx * dx + dy * dy);
-        if (radius < 92) return null;
-
+        const x = (e.clientX - rect.left) * (360 / rect.width);
+        const y = (e.clientY - rect.top) * (305 / rect.height);
+        const dx = x - CX, dy = y - CY;
+        if (Math.sqrt(dx*dx + dy*dy) < 88) return null;
         let angle = Math.atan2(dy, dx) * 180 / Math.PI;
         if (angle < 0) angle += 360;
         if (angle < START) angle += 360;
         angle = Math.max(START, Math.min(END, angle));
         return clamp((angle - START) / SWEEP * 100);
     }
-
-    function updateDrag(event) {
-        const value = valueFromPointer(event);
-        if (value === null) return;
-        dragValue = value;
-        setGauge(value);
+    function updateDrag(e) {
+        const v = pointerValue(e);
+        if (v === null) return;
+        dragValue = v;
+        paintLevel(v);
     }
 
-    gauge.addEventListener('pointerdown', (event) => {
+    gauge.addEventListener('pointerdown', (e) => {
         if (!state.canControl || !state.dimmable || !state.dimmerVisible) return;
-        const value = valueFromPointer(event);
-        if (value === null) return;
+        const v = pointerValue(e);
+        if (v === null) return;
         dragging = true;
-        dragValue = value;
-        gauge.setPointerCapture(event.pointerId);
-        setGauge(dragValue);
-        event.preventDefault();
+        dragValue = v;
+        gauge.setPointerCapture(e.pointerId);
+        paintLevel(v);
+        e.preventDefault();
     });
-
-    gauge.addEventListener('pointermove', (event) => {
+    gauge.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        updateDrag(event);
-        event.preventDefault();
+        updateDrag(e);
+        e.preventDefault();
     });
-
-    function finishDrag(event) {
+    gauge.addEventListener('pointerup', (e) => {
         if (!dragging) return;
-        updateDrag(event);
+        updateDrag(e);
         dragging = false;
         requestAction('Brightness', dragValue);
-        event.preventDefault();
-    }
-
-    gauge.addEventListener('pointerup', finishDrag);
+        e.preventDefault();
+    });
     gauge.addEventListener('pointercancel', () => {
         dragging = false;
         render(state);
     });
-
-    gauge.addEventListener('keydown', (event) => {
+    gauge.addEventListener('keydown', (e) => {
         if (!state.canControl || !state.dimmerVisible) return;
-        let value = clamp(state.brightness);
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') value -= 1;
-        else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') value += 1;
-        else if (event.key === 'Home') value = 0;
-        else if (event.key === 'End') value = 100;
+        let v = clamp(state.brightness);
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') v -= 1;
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') v += 1;
+        else if (e.key === 'Home') v = 0;
+        else if (e.key === 'End') v = 100;
         else return;
-        event.preventDefault();
-        value = clamp(value);
-        setGauge(value);
-        requestAction('Brightness', value);
+        e.preventDefault();
+        v = clamp(v);
+        paintLevel(v);
+        requestAction('Brightness', v);
     });
 
     function handleMessage(message) {
         try {
             render(typeof message === 'string' ? JSON.parse(message) : message);
-        } catch (error) {
-            // Letzte gültige Darstellung beibehalten.
-        }
+        } catch (_) {}
     }
-
     render(state);
 </script>
 </body>

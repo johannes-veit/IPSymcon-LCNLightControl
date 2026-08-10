@@ -48,7 +48,7 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterAttributeInteger('LastFeedbackTimestamp', 0);
 
         $this->EnsureVariables();
-        $this->SetVisualizationType(2);
+        $this->SetVisualizationType(1);
     }
 
     public function Migrate(string $JSONData): string
@@ -127,7 +127,7 @@ class LCNLight extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(2);
+        $this->SetVisualizationType(1);
         $this->EnsureVariables();
         $this->DetachFeedbackMessages();
         $this->ResetReferences();
