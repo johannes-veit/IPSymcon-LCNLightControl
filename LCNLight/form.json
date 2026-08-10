@@ -18,10 +18,22 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {"caption": "A", "value": "A"},
-                {"caption": "B", "value": "B"},
-                {"caption": "C", "value": "C"},
-                {"caption": "D", "value": "D"}
+                {
+                  "caption": "A",
+                  "value": "A"
+                },
+                {
+                  "caption": "B",
+                  "value": "B"
+                },
+                {
+                  "caption": "C",
+                  "value": "C"
+                },
+                {
+                  "caption": "D",
+                  "value": "D"
+                }
               ]
             },
             {
@@ -54,7 +66,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Die Rückmeldung wird automatisch am gewählten LCN-Modul über den nativen LCN-Ausgang (Unit=Ausgang, Channel=Ausgang-1) gefunden. Nur wenn das nicht gelingt, kann hier eine Rückmeldevariable manuell vorgegeben werden."
+          "caption": "Die Rückmeldung wird automatisch am gewählten LCN-Ausgang erkannt. Für EIN/AUS wird die native STATUS-Variable verwendet; INTENSITY dient ausschließlich der Helligkeit. Nur wenn die automatische Erkennung nicht gelingt, kann INTENSITY hier manuell vorgegeben werden."
         },
         {
           "type": "SelectVariable",
@@ -81,8 +93,20 @@
     }
   ],
   "status": [
-    {"code": 102, "icon": "active", "caption": "Aktiv"},
-    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
-    {"code": 201, "icon": "error", "caption": "Keine passende INTENSITY-Rückmeldung gefunden"}
+    {
+      "code": 102,
+      "icon": "active",
+      "caption": "Aktiv"
+    },
+    {
+      "code": 104,
+      "icon": "inactive",
+      "caption": "LCN-Modul noch nicht zugeordnet"
+    },
+    {
+      "code": 201,
+      "icon": "error",
+      "caption": "Keine passende STATUS-/INTENSITY-Rückmeldung gefunden"
+    }
   ]
 }

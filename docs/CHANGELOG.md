@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+- Status-Rückmeldung korrigiert: bei LCN-Ausgängen ist die native `Status`-Variable jetzt für EIN/AUS maßgeblich; `Intensity` dient nur noch der Helligkeit.
+- Regression behoben: ein verspätetes oder veraltetes `Intensity = 0` darf eine vom LCN weiterhin als EIN gemeldete Leuchte nicht mehr auf AUS setzen.
+- Bei `Status = EIN` und vorübergehend `Intensity = 0` bleibt der letzte gültige Helligkeitswert erhalten.
+- Erst eine echte native `Status = AUS`-Rückmeldung setzt den Modulstatus und die Helligkeit auf AUS/0 %.
+- Beide nativen Rückmeldevariablen (`Status` und `Intensity`) werden abonniert und unabhängig verarbeitet.
+- `ApplyChanges()` sendet keine automatische Ausgangsabfrage mehr auf den Bus.
+- Zusätzliche Debug-Ausgabe zeigt STATUS, INTENSITY und das daraus gebildete Ergebnis.
+- Dimmweg gegenüber 0.3.0 unverändert; die separate Dimm-Problematik wird nicht durch diese Statuskorrektur verdeckt.
+
 ## 0.3.0
 
 - `LCN Licht` auf die native IP-Symcon-Visualisierung (`SetVisualizationType(0)`) umgestellt; die fehleranfällige eigene HTML-Kachel wird für Einzellichter nicht mehr verwendet.

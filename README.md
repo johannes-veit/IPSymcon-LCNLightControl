@@ -1,5 +1,9 @@
 # LCN Light Control für IP-Symcon 9
 
+## Version 0.3.1
+
+Statuskorrektur: native LCN-`Status`-Rückmeldung ist für EIN/AUS maßgeblich; `Intensity` wird nur noch für die Helligkeit verwendet. Ein verspätetes `Intensity=0` kann eine weiterhin eingeschaltete Leuchte dadurch nicht mehr fälschlich auf AUS setzen.
+
 Version **0.3.0** – Umbau der Einzellicht-Steuerung auf native IP-Symcon-Visualisierung und direkten PCK-Dimmbefehl.
 
 Die Bibliothek bildet LCN-Lichtbedienung so ab, dass **LCN-Pro und die physischen GT-Taster maßgeblich bleiben**. Symcon sendet bei EIN/AUS nur den programmierten virtuellen LCN-Kurzbefehl. Es gibt keinen Sollwert, der später erneut erzwungen wird.

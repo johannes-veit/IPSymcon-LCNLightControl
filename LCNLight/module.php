@@ -142,19 +142,27 @@ class LCNLight extends IPSModuleStrict
             $this->WriteAttributeInteger('ActiveFeedbackVariable', $intensityVariable);
         }
 
-        if ($intensityVariable <= 0) {
+        $statusVariable = $this->ResolveStatusVariable();
+        if ($statusVariable > 0) {
+            $this->RegisterReference($statusVariable);
+            $this->RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE);
+            $this->WriteAttributeInteger('ActiveStatusVariable', $statusVariable);
+            if ($this->ReadAttributeInteger('ActiveFeedbackVariable') <= 0) {
+                $this->WriteAttributeInteger('ActiveFeedbackVariable', $statusVariable);
+            }
+        }
+
+        if ($intensityVariable <= 0 && $statusVariable <= 0) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
         }
 
-        $this->UpdateSummary($intensityVariable);
-        $this->UpdateModuleStatus($sendModule, $intensityVariable);
+        $this->UpdateSummary($intensityVariable, $statusVariable);
+        $this->UpdateModuleStatus($sendModule, $intensityVariable, $statusVariable);
 
-        // Read the currently cached native value, then request the selected output
-        // once. This is read-only and does not change any LCN output.
+        // Nur den bereits in IP-Symcon vorhandenen nativen Istwert übernehmen.
+        // Keine automatische Statusabfrage beim Apply: ein Update/Übernehmen darf
+        // weder zusätzliche Buslast erzeugen noch einen alten Zwischenwert erzwingen.
         $this->SyncFeedback();
-        if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
-            $this->RequestOutputStatus();
-        }
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
@@ -163,7 +171,10 @@ class LCNLight extends IPSModuleStrict
             return;
         }
 
-        if ($SenderID !== $this->ReadAttributeInteger('ActiveIntensityVariable')) {
+        $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
+        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
+
+        if ($SenderID !== $intensityID && $SenderID !== $statusID) {
             return;
         }
 
@@ -299,45 +310,101 @@ class LCNLight extends IPSModuleStrict
         return $this->RequestOutputStatus();
     }
 
-    /** Synchronize the module variables from the native LCN intensity feedback. */
+    /**
+     * Synchronisiert die Modulvariablen aus den nativen LCN-Rückmeldungen.
+     *
+     * Wichtig:
+     * - Der native LCN-Status ist für EIN/AUS maßgeblich, sofern vorhanden.
+     * - INTENSITY ist ausschließlich der Helligkeitswert.
+     * - Ein verspätetes INTENSITY=0 darf eine gleichzeitig als EIN gemeldete
+     *   Leuchte niemals wieder auf AUS setzen.
+     */
     public function SyncFeedback(): void
     {
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        if ($intensityID <= 0 || !IPS_VariableExists($intensityID)) {
+        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
+
+        $levelKnown = false;
+        $level = 0;
+        if ($intensityID > 0 && IPS_VariableExists($intensityID)) {
+            try {
+                $raw = GetValue($intensityID);
+                if (is_bool($raw)) {
+                    $level = $raw ? 100 : 0;
+                    $levelKnown = true;
+                } elseif (is_int($raw) || is_float($raw)) {
+                    $level = max(0, min(100, (int) round((float) $raw)));
+                    $levelKnown = true;
+                }
+            } catch (Throwable $e) {
+                $this->SendDebug('SyncFeedback', 'INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
+            }
+        }
+
+        $statusKnown = false;
+        $statusOn = false;
+        if ($statusID > 0 && IPS_VariableExists($statusID)) {
+            try {
+                $raw = GetValue($statusID);
+                if (is_bool($raw)) {
+                    $statusOn = $raw;
+                    $statusKnown = true;
+                } elseif (is_int($raw) || is_float($raw)) {
+                    $statusOn = ((float) $raw) > 0.0;
+                    $statusKnown = true;
+                }
+            } catch (Throwable $e) {
+                $this->SendDebug('SyncFeedback', 'STATUS nicht lesbar: ' . $e->getMessage(), 0);
+            }
+        }
+
+        if (!$statusKnown && !$levelKnown) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
             return;
         }
 
-        try {
-            $raw = GetValue($intensityID);
-        } catch (Throwable $e) {
-            $this->WriteAttributeBoolean('FeedbackValid', false);
-            $this->SendDebug('SyncFeedback', 'INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
-            return;
-        }
-
-        if (is_bool($raw)) {
-            $level = $raw ? 100 : 0;
-        } elseif (is_int($raw) || is_float($raw)) {
-            $level = max(0, min(100, (int) round((float) $raw)));
-        } else {
-            $this->WriteAttributeBoolean('FeedbackValid', false);
-            return;
-        }
-
-        $on = $level > 0;
+        // Bei LCN-Dimmern ist STATUS die verlässliche EIN/AUS-Information.
+        // Nur wenn keine STATUS-Variable existiert, wird >0 % als Fallback benutzt.
+        $on = $statusKnown ? $statusOn : ($level > 0);
 
         $this->SetVariableIfChanged('Status', $on);
+
         if ($this->ReadPropertyBoolean('Dimmable')) {
-            $this->SetVariableIfChanged('Brightness', $level);
+            if (!$on) {
+                // AUS ist eindeutig: Helligkeit in unserer Darstellung = 0 %.
+                $this->SetVariableIfChanged('Brightness', 0);
+            } elseif ($levelKnown && $level > 0) {
+                // Nur einen plausiblen positiven INTENSITY-Wert übernehmen.
+                $this->SetVariableIfChanged('Brightness', $level);
+                $this->WriteAttributeInteger('LastLevel', $level);
+            } else {
+                // STATUS=EIN bei INTENSITY=0/noch alt:
+                // letzten gültigen Dimmwert beibehalten, niemals AUS vortäuschen.
+                $last = $this->ReadAttributeInteger('LastLevel');
+                if ($last > 0) {
+                    $this->SetVariableIfChanged('Brightness', $last);
+                }
+            }
+        } elseif ($on) {
+            $this->WriteAttributeInteger('LastLevel', 100);
         }
 
-        if ($level > 0) {
-            $this->WriteAttributeInteger('LastLevel', $level);
-        }
         $this->WriteAttributeBoolean('LastOn', $on);
         $this->WriteAttributeBoolean('FeedbackValid', true);
         $this->WriteAttributeInteger('LastFeedbackTimestamp', time());
+
+        $this->SendDebug(
+            'SyncFeedback',
+            sprintf(
+                'STATUS=%s%s · INTENSITY=%s%s · Ergebnis=%s',
+                $statusKnown ? ($statusOn ? 'EIN' : 'AUS') : 'n/a',
+                $statusID > 0 ? ' #' . $statusID : '',
+                $levelKnown ? $level . '%' : 'n/a',
+                $intensityID > 0 ? ' #' . $intensityID : '',
+                $on ? 'EIN' : 'AUS'
+            ),
+            0
+        );
     }
 
     /** Actual confirmed level 0..100, or -1 when feedback is unknown. */
@@ -519,6 +586,16 @@ class LCNLight extends IPSModuleStrict
         return $this->FindVariableByIdents($outputInstance, ['Intensity', 'INTENSITY', 'intensity']);
     }
 
+    private function ResolveStatusVariable(): int
+    {
+        $outputInstance = $this->ResolveNativeOutputInstance();
+        if ($outputInstance <= 0) {
+            return 0;
+        }
+
+        return $this->FindVariableByIdents($outputInstance, ['Status', 'STATUS', 'status']);
+    }
+
     private function ResolveNativeOutputInstance(): int
     {
         $wantedChannel = $this->GetOutputNumber() - 1;
@@ -629,7 +706,7 @@ class LCNLight extends IPSModuleStrict
         }
     }
 
-    private function UpdateSummary(int $IntensityVariable): void
+    private function UpdateSummary(int $IntensityVariable, int $StatusVariable): void
     {
         $summary = sprintf(
             '%s%d · Ausgang %d%s',
@@ -639,20 +716,23 @@ class LCNLight extends IPSModuleStrict
             $this->ReadPropertyBoolean('Dimmable') ? ' · dimmbar' : ''
         );
 
+        if ($StatusVariable > 0) {
+            $summary .= ' · STATUS #' . $StatusVariable;
+        }
         if ($IntensityVariable > 0) {
-            $summary .= ' · Rückmeldung #' . $IntensityVariable;
+            $summary .= ' · INTENSITY #' . $IntensityVariable;
         }
         $this->SetSummary($summary);
     }
 
-    private function UpdateModuleStatus(int $SendModule, int $IntensityVariable): void
+    private function UpdateModuleStatus(int $SendModule, int $IntensityVariable, int $StatusVariable): void
     {
         if ($SendModule <= 0 || !IPS_InstanceExists($SendModule)) {
             $this->SetStatus(self::STATUS_INACTIVE);
             return;
         }
 
-        if ($IntensityVariable <= 0) {
+        if ($IntensityVariable <= 0 && $StatusVariable <= 0) {
             $this->SetStatus(self::STATUS_NO_FEEDBACK);
             return;
         }
