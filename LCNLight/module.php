@@ -283,8 +283,10 @@ class LCNLight extends IPSModuleStrict
     }
 
     /**
-     * Requests only the configured output (SMA1..SMA4). This is a read-only PCK
-     * request and is never fired automatically after a user command.
+     * Manuelle Diagnoseabfrage. LCN_RequestStatus aktualisiert die nativen
+     * Symcon-LCN-Rückmeldungen des Moduls (Ausgänge/Relais/binäre Sensoren).
+     * Sie wird bewusst niemals automatisch nach einem Schalt- oder Dimmbefehl
+     * ausgelöst, damit keine unnötige Buslast bzw. alte Zwischenwerte entstehen.
      */
     public function RequestOutputStatus(): bool
     {
@@ -293,10 +295,9 @@ class LCNLight extends IPSModuleStrict
             return false;
         }
 
-        $output = $this->GetOutputNumber();
         try {
-            $result = LCN_SendCommand($sendModule, 'SM', 'A' . $output);
-            $this->SendDebug('RequestOutputStatus', sprintf('PCK SMA%d über #%d', $output, $sendModule), 0);
+            $result = LCN_RequestStatus($sendModule);
+            $this->SendDebug('RequestOutputStatus', sprintf('LCN_RequestStatus über Modul #%d', $sendModule), 0);
             return (bool) $result;
         } catch (Throwable $e) {
             $this->SendDebug('RequestOutputStatus', 'Fehler: ' . $e->getMessage(), 0);
@@ -599,29 +600,40 @@ class LCNLight extends IPSModuleStrict
     private function ResolveNativeOutputInstance(): int
     {
         $wantedChannel = $this->GetOutputNumber() - 1;
-
-        // Prefer the old configured output if it is a real LCN Unit output and
-        // points to the same channel. This makes 0.2.x updates seamless.
-        $legacy = $this->ReadPropertyInteger('OutputInstance');
-        if ($legacy > 0 && $this->IsMatchingLCNOutputUnit($legacy, $wantedChannel)) {
-            return $legacy;
-        }
-
         $sendModule = $this->ReadPropertyInteger('SendModule');
         if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
             return 0;
         }
 
-        foreach ($this->CollectDescendantInstances($sendModule, 3) as $instanceID) {
-            if ($this->IsMatchingLCNOutputUnit($instanceID, $wantedChannel)) {
-                return $instanceID;
+        // Explicit/manual selection has highest priority. The object-tree position
+        // is irrelevant; the native LCN Unit is linked to its LCN Module via the
+        // instance ConnectionID, not necessarily as an object-tree child.
+        $configured = $this->ReadPropertyInteger('OutputInstance');
+        if ($configured > 0 && $this->IsMatchingLCNOutputUnit($configured, $wantedChannel, $sendModule)) {
+            return $configured;
+        }
+
+        // Native LCN output instances are often sorted into categories by the LCN
+        // configurator and are therefore not descendants of the LCN Module in the
+        // object tree. Search all native LCN Unit instances and match the real
+        // parent connection + Unit/Channel instead.
+        try {
+            $units = IPS_GetInstanceListByModuleID(self::LCN_UNIT_MODULE_ID);
+        } catch (Throwable $e) {
+            $this->SendDebug('ResolveNativeOutputInstance', 'LCN-Unit-Liste nicht lesbar: ' . $e->getMessage(), 0);
+            return 0;
+        }
+
+        foreach ($units as $instanceID) {
+            if ($this->IsMatchingLCNOutputUnit((int) $instanceID, $wantedChannel, $sendModule)) {
+                return (int) $instanceID;
             }
         }
 
         return 0;
     }
 
-    private function IsMatchingLCNOutputUnit(int $InstanceID, int $WantedChannel): bool
+    private function IsMatchingLCNOutputUnit(int $InstanceID, int $WantedChannel, int $SendModule): bool
     {
         if ($InstanceID <= 0 || !IPS_InstanceExists($InstanceID)) {
             return false;
@@ -634,34 +646,17 @@ class LCNLight extends IPSModuleStrict
                 return false;
             }
 
+            $connectionID = (int) ($instance['ConnectionID'] ?? 0);
+            if ($connectionID !== $SendModule) {
+                return false;
+            }
+
             $unit = (int) IPS_GetProperty($InstanceID, 'Unit');
             $channel = (int) IPS_GetProperty($InstanceID, 'Channel');
             return $unit === 0 && $channel === $WantedChannel;
         } catch (Throwable) {
             return false;
         }
-    }
-
-    /** @return int[] */
-    private function CollectDescendantInstances(int $ParentID, int $MaxDepth): array
-    {
-        if ($MaxDepth <= 0 || !IPS_ObjectExists($ParentID)) {
-            return [];
-        }
-
-        $result = [];
-        foreach (IPS_GetChildrenIDs($ParentID) as $childID) {
-            if (IPS_InstanceExists($childID)) {
-                $result[] = $childID;
-            }
-            if ($MaxDepth > 1 && IPS_HasChildren($childID)) {
-                foreach ($this->CollectDescendantInstances($childID, $MaxDepth - 1) as $descendantID) {
-                    $result[] = $descendantID;
-                }
-            }
-        }
-
-        return array_values(array_unique($result));
     }
 
     private function FindVariableByIdents(int $ParentID, array $Idents): int
@@ -672,6 +667,35 @@ class LCNLight extends IPSModuleStrict
                 return $id;
             }
         }
+
+        // Defensive fallback for older/localized Symcon installations: native LCN
+        // output variables have historically been shown as "Intensität" while the
+        // canonical ident is "Intensity". Do not pick an arbitrary numeric child;
+        // only accept an unmistakable name/profile match.
+        foreach (IPS_GetChildrenIDs($ParentID) as $childID) {
+            if (!IPS_VariableExists($childID)) {
+                continue;
+            }
+            $object = IPS_GetObject($childID);
+            $variable = IPS_GetVariable($childID);
+            $haystack = strtolower(
+                (string) ($object['ObjectName'] ?? '') . ' ' .
+                (string) ($object['ObjectIdent'] ?? '') . ' ' .
+                (string) ($variable['VariableProfile'] ?? '') . ' ' .
+                (string) ($variable['VariableCustomProfile'] ?? '')
+            );
+
+            foreach ($Idents as $ident) {
+                $needle = strtolower((string) $ident);
+                if ($needle === 'intensity' && (str_contains($haystack, 'intensität') || str_contains($haystack, 'intensity'))) {
+                    return (int) $childID;
+                }
+                if ($needle === 'status' && preg_match('/(^|\s)status($|\s)/u', $haystack) === 1) {
+                    return (int) $childID;
+                }
+            }
+        }
+
         return 0;
     }
 

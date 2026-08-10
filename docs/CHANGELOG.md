@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2
+- Fehler in der automatischen LCN-Rückmeldeerkennung behoben: native LCN-Unit-Ausgänge werden nicht mehr im Objektbaum unter dem LCN-Modul gesucht, sondern systemweit nach Modul-ID und über die echte `ConnectionID` dem gewählten LCN-Modul zugeordnet.
+- `Unit=0` und `Channel=Ausgang-1` werden weiterhin strikt geprüft.
+- Rückmeldevariable `Intensity` wird zusätzlich robust über den lokalisierten Namen `Intensität` bzw. das Profil erkannt.
+- Native LCN-Ausgangsinstanz kann als manueller Fallback direkt in der Konfiguration gewählt werden.
+- Manuelle Diagnoseabfrage verwendet nun die offizielle `LCN_RequestStatus()`-Funktion; keine automatische Abfrage nach Benutzerbefehlen.
+- Regressionstest ergänzt: LCN-Ausgang darf im Objektbaum ausdrücklich **nicht** Kind des LCN-Moduls sein und muss trotzdem gefunden werden.
+
 ## 0.3.1
 
 - Status-Rückmeldung korrigiert: bei LCN-Ausgängen ist die native `Status`-Variable jetzt für EIN/AUS maßgeblich; `Intensity` dient nur noch der Helligkeit.

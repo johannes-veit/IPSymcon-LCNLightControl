@@ -66,12 +66,17 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Die Rückmeldung wird automatisch am gewählten LCN-Ausgang erkannt. Für EIN/AUS wird die native STATUS-Variable verwendet; INTENSITY dient ausschließlich der Helligkeit. Nur wenn die automatische Erkennung nicht gelingt, kann INTENSITY hier manuell vorgegeben werden."
+          "caption": "Für LCN-Ausgänge ist die native INTENSITY-Variable die maßgebliche Rückmeldung: 0 % = AUS, >0 % = EIN. Das Modul sucht die zum gewählten LCN-Modul und Ausgang passende native LCN-Unit automatisch über ihre Instanzverbindung. Nur wenn dies nicht gelingt, Ausgangsinstanz bzw. INTENSITY-Variable manuell auswählen."
+        },
+        {
+          "type": "SelectInstance",
+          "name": "OutputInstance",
+          "caption": "Native LCN-Ausgangsinstanz für Rückmeldung (optional / Auto)"
         },
         {
           "type": "SelectVariable",
           "name": "FeedbackVariable",
-          "caption": "Manuelle INTENSITY-Rückmeldung (optional)"
+          "caption": "Manuelle INTENSITY-Rückmeldung (optional / Auto)"
         }
       ]
     },
@@ -106,7 +111,7 @@
     {
       "code": 201,
       "icon": "error",
-      "caption": "Keine passende STATUS-/INTENSITY-Rückmeldung gefunden"
+      "caption": "Keine passende LCN-Rückmeldung gefunden"
     }
   ]
 }

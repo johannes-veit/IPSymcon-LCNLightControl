@@ -94,14 +94,24 @@ function IPS_GetObjectIDByIdent(string $ident, int $parent): int|false {
 function GetValue(int $id): mixed { return $GLOBALS['SIM']['variables'][$id]['value']; }
 function SetValue(int $id, mixed $v): void { $GLOBALS['SIM']['variables'][$id]['value'] = $v; }
 function IPS_GetName(int $id): string { return $GLOBALS['SIM']['instances'][$id]['name'] ?? ('#'.$id); }
-function IPS_GetInstance(int $id): array { return ['ModuleInfo'=>['ModuleID'=>$GLOBALS['SIM']['instances'][$id]['moduleID'] ?? '']]; }
+function IPS_GetInstance(int $id): array { return ['ModuleInfo'=>['ModuleID'=>$GLOBALS['SIM']['instances'][$id]['moduleID'] ?? ''],'ConnectionID'=>$GLOBALS['SIM']['instances'][$id]['connectionID'] ?? 0]; }
 function IPS_GetProperty(int $id, string $name): mixed { return $GLOBALS['SIM']['instances'][$id]['properties'][$name] ?? null; }
+function IPS_GetInstanceListByModuleID(string $moduleID): array {
+    $result = [];
+    foreach ($GLOBALS['SIM']['instances'] as $id => $instance) {
+        if (strtoupper((string) ($instance['moduleID'] ?? '')) === strtoupper($moduleID)) {
+            $result[] = (int) $id;
+        }
+    }
+    return $result;
+}
+
 function IPS_SetIcon(int $id, string $icon): bool { $GLOBALS['SIM']['icons'][$id] = $icon; return true; }
 function IPS_SetHidden(int $id, bool $hidden): bool { $GLOBALS['SIM']['hidden'][$id] = $hidden; return true; }
 function LCN_SendCommand(int $id, string $fn, string $data): bool { $GLOBALS['SIM']['commands'][] = ['send',$id,$fn,$data]; return true; }
 function LCN_SetIntensity(int $id, int $level, int $ramp): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-level',$id,$level,$ramp]; return true; }
 function RequestAction(int $id, mixed $value): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-requestAction',$id,$value]; return true; }
-function LCN_RequestStatus(int $id): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-broad-status',$id]; return true; }
+function LCN_RequestStatus(int $id): bool { $GLOBALS['SIM']['commands'][] = ['request-status',$id]; return true; }
 
 require_once dirname(__DIR__) . '/LCNLight/module.php';
 require_once dirname(__DIR__) . '/LCNLightGroup/module.php';
@@ -119,22 +129,18 @@ $GLOBALS['SIM']['instances'][200] = ['name'=>'M31','moduleID'=>'{LCN-MODULE}'];
 $GLOBALS['SIM']['instances'][300] = [
     'name'=>'Ausgang 1',
     'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
+    'connectionID'=>200,
     'properties'=>['Unit'=>0,'Channel'=>0]
 ];
-$GLOBALS['SIM']['children'][200][] = 300;
 $GLOBALS['SIM']['variables'][301] = ['VariableType'=>1,'VariableProfile'=>'~Intensity.100','VariableCustomProfile'=>'','value'=>55];
 $GLOBALS['SIM']['objects'][301] = ['ObjectName'=>'Intensität','ObjectIdent'=>'Intensity','ParentID'=>300];
 $GLOBALS['SIM']['children'][300][] = 301;
-$GLOBALS['SIM']['variables'][302] = ['VariableType'=>0,'VariableProfile'=>'~Switch','VariableCustomProfile'=>'','value'=>true];
-$GLOBALS['SIM']['objects'][302] = ['ObjectName'=>'Status','ObjectIdent'=>'Status','ParentID'=>300];
-$GLOBALS['SIM']['children'][300][] = 302;
 
 $light = new LCNLight(1000);
 $GLOBALS['SIM']['instances'][1000]['name'] = 'EG Wohnen Kamin';
 $GLOBALS['SIM']['instances'][1000]['moduleID'] = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 $light->Create();
 $light->SetTestProperty('SendModule', 200);
-$light->SetTestProperty('OutputInstance', 300); // legacy 0.2.x property
 $light->SetTestProperty('OutputNumber', 1);
 $light->SetTestProperty('Table', 'A');
 $light->SetTestProperty('Key', 3);
@@ -142,10 +148,11 @@ $light->SetTestProperty('Dimmable', true);
 $light->ApplyChanges();
 
 assertTrue(($GLOBALS['SIM']['instances'][1000]['visualizationType'] ?? -1) === 0, 'LCNLight muss native Symcon-Visualisierung verwenden');
-assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Nativer STATUS=true muss EIN ergeben');
+assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Intensity=55 muss ohne separate STATUS-Variable EIN ergeben');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 55, 'Helligkeit muss 55% sein');
 assertTrue($light->GetPowerState() === 1, 'GetPowerState EIN');
 assertTrue($light->GetResolvedOutputInstanceID() === 300, 'Nativer LCN-Ausgang 1 muss korrekt aufgelöst werden');
+assertTrue(!in_array(300, $GLOBALS['SIM']['children'][200] ?? [], true), 'Regression: LCN Unit darf für die Erkennung nicht Objektbaum-Kind des LCN-Moduls sein müssen');
 assertTrue(count($GLOBALS['SIM']['commands']) === 0, 'ApplyChanges darf keinen automatischen Busbefehl senden');
 
 $brightnessID = $light->GetBrightnessVariableID();
@@ -169,26 +176,30 @@ assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 55, 'Dimmbefehl dar
 $forbidden = array_column($GLOBALS['SIM']['commands'], 0);
 assertTrue(!in_array('forbidden-level', $forbidden, true), 'LCN_SetIntensity darf nicht aufgerufen werden');
 assertTrue(!in_array('forbidden-requestAction', $forbidden, true), 'Native Variable RequestAction darf nicht aufgerufen werden');
-assertTrue(!in_array('forbidden-broad-status', $forbidden, true), 'LCN_RequestStatus darf nicht automatisch aufgerufen werden');
+assertTrue(!in_array('request-status', $forbidden, true), 'LCN_RequestStatus darf nicht automatisch aufgerufen werden');
+$beforeRequest = count($GLOBALS['SIM']['commands']);
+$light->RequestOutputStatus();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeRequest + 1, 'Manuelle Statusabfrage muss genau einen LCN_RequestStatus senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['request-status',200], 'Manuelle Statusabfrage muss das gewählte LCN-Modul abfragen');
 
-// STATUS ist für EIN/AUS maßgeblich; INTENSITY darf den Status nicht verfälschen.
+// Exakte Rückmelde-Regression: native LCN-Ausgänge besitzen typischerweise nur
+// die Intensity-Variable. Sie muss sowohl Status als auch Helligkeit treiben.
 $GLOBALS['SIM']['variables'][301]['value'] = 33;
 $light->MessageSink(time(), 301, 10603, []);
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 33, 'Feedback 33% muss übernommen werden');
-assertTrue($light->GetPowerState() === 1, 'STATUS=true muss EIN bleiben');
+assertTrue($light->GetPowerState() === 1, 'Intensity=33 muss EIN ergeben');
 
-// Regression für den real beobachteten Fehler: INTENSITY fällt verspätet auf 0,
-// Licht/LCN-STATUS ist aber weiterhin EIN. Der Symcon-Status darf NICHT abfallen.
 $GLOBALS['SIM']['variables'][301]['value'] = 0;
 $light->MessageSink(time(), 301, 10603, []);
-assertTrue($light->GetPowerState() === 1, 'INTENSITY=0 bei STATUS=true darf Status nicht auf AUS setzen');
-assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 33, 'Bei STATUS=true und INTENSITY=0 letzten gültigen Dimmwert halten');
+assertTrue($light->GetPowerState() === 0, 'Intensity=0 muss AUS ergeben');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 0, 'Intensity=0 muss Helligkeit auf 0 setzen');
 
-// Erst die echte STATUS-Rückmeldung AUS darf den Zustand ausschalten.
-$GLOBALS['SIM']['variables'][302]['value'] = false;
-$light->MessageSink(time(), 302, 10603, []);
-assertTrue($light->GetPowerState() === 0, 'STATUS=false muss AUS ergeben');
-assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 0, 'Bei STATUS=false Helligkeit auf 0 setzen');
+// Physische GT8-/LCN-Bedienung muss über dieselbe native Intensity sofort wieder
+// in die Modulvariablen übernommen werden.
+$GLOBALS['SIM']['variables'][301]['value'] = 72;
+$light->MessageSink(time(), 301, 10603, []);
+assertTrue($light->GetPowerState() === 1, 'Externe LCN-Rückmeldung 72% muss Status EIN setzen');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 72, 'Externe LCN-Rückmeldung 72% muss Helligkeit aktualisieren');
 
 // Migration must preserve 0.2.x instances and derive output number from Channel.
 $persist = json_encode([
@@ -212,8 +223,6 @@ assertTrue($light->GetBrightnessVariableID() > 0, 'Dimmbar muss Helligkeitsvaria
 assertTrue($light->GetIDForIdent('DimmerVisible') > 0, 'Dimmbar muss Dimmen-Schalter anlegen');
 
 // Group behavior: no 100% command, only memory-key toggles when needed.
-$GLOBALS['SIM']['variables'][302]['value'] = true;
-$light->MessageSink(time(), 302, 10603, []);
 $GLOBALS['SIM']['variables'][301]['value'] = 60;
 $light->MessageSink(time(), 301, 10603, []);
 $group = new LCNLightGroup(1100);
