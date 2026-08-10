@@ -1,6 +1,6 @@
 # LCN Light Control für IP-Symcon 9
 
-Version **0.2.0** – stabilisiertes Test-Update für die vorhandene 0.1.x-Bibliothek.
+Version **0.2.1** – Korrektur von Rückmeldung und Dimmerpfad nach Praxistest von 0.2.0.
 
 Die Bibliothek bildet LCN-Lichtbedienung so ab, dass **LCN-Pro und die physischen GT-Taster maßgeblich bleiben**. Symcon sendet bei EIN/AUS nur den programmierten virtuellen LCN-Kurzbefehl und regelt anschließend nichts nach.
 
@@ -28,15 +28,15 @@ Verhalten:
 - Tippen auf die Lichtkachel: genau ein virtueller **KURZ**-Tastenbefehl an LCN
 - EIN/AUS, Memory und die am GT8 verwendeten Rampen bleiben in **LCN-Pro**
 - keine optimistische Statusänderung nach einem Symcon-Befehl; der echte LCN-Istwert bleibt die Wahrheit
-- native LCN-Rückmeldungen `INTENSITY` und `STATUS` werden bevorzugt automatisch erkannt und parallel ausgewertet
-- asynchron eintreffende `STATUS`-/`INTENSITY`-Telegramme erzeugen keinen absichtlichen kurzen 0-%-/AUS-Zwischenzustand
+- native LCN-Rückmeldungen werden nur noch über die eindeutigen Idents `Intensity`/`Status` erkannt; keine heuristische Variablensuche
+- bei dimmbaren Leuchten ist `Intensity` alleinige Quelle für EIN/AUS und 0–100 %; `Status` wird nicht mehr mit der Helligkeit vermischt
 - Namensänderungen der Instanz werden in der Kachel ohne Neuaufbau übernommen
 
 ### Dimmbar
 
 Bei `Dimmbar = Ja` erscheint in der Kachel der kleine Schalter **Dimmen**. Erst danach wird der lange horizontale 0–100-%-Slider eingeblendet.
 
-Der Slider setzt den LCN-Ausgang **einmalig** auf den gewählten Prozentwert. Es gibt:
+Der Slider ruft **einmalig die Standardaktion der nativen LCN-`Intensity`-Variable** mit dem gewählten Prozentwert auf. Dadurch nutzt er denselben Symcon-Gerätepfad wie die originale LCN-Ausgangsbedienung und nicht mehr den fehlerhaften direkten `LCN_SetIntensity()`-Aufruf aus 0.2.0. Es gibt:
 
 - keine Rampeneinstellung im Modul
 - keinen gespeicherten Symcon-Sollwert
@@ -87,17 +87,17 @@ Das Modul erzeugt das 12-stellige TS-Datenfeld. Beispiel:
 
 ## Rückmeldung / Diagnose
 
-Bei einem nativen LCN-Ausgang werden zuerst die Idents **`INTENSITY`** und **`STATUS`** gesucht. Falls die automatische Erkennung bei einer speziellen Instanz nicht passt, kann im Konfigurationsformular eine Rückmeldevariable manuell festgelegt werden.
+Bei einem nativen LCN-Ausgang werden ausschließlich die eindeutigen Idents **`Intensity`/`INTENSITY`** und **`Status`/`STATUS`** verwendet. Eine heuristische Suche nach ähnlich benannten Variablen gibt es nicht mehr. Bei `Dimmbar = Ja` muss eine native `Intensity`-Variable vorhanden sein. Für Sonderfälle kann weiterhin explizit eine Rückmeldevariable gewählt werden.
 
 Die Schaltkachel darf auch bei noch unbekannter Rückmeldung einen normalen KURZ-Tastendruck senden – genau wie ein physischer Taster. Eine **definierte Gruppenaktion EIN/AUS** wird bei unbekanntem Zustand dagegen nicht durch blindes Toggeln ersetzt.
 
-Die Schaltfläche **LCN-Status jetzt abfragen** löst bewusst nur auf Anforderung `LCN_RequestStatus()` aus. Bei Bibliotheksupdates werden keine massenhaften Statusabfragen und keine Hardwarebefehle automatisch erzeugt.
+Nach einer direkten Benutzeraktion wird genau einmal `LCN_RequestStatus()` ausgelöst, damit die native LCN-Rückmeldung synchronisiert wird. Gruppenaktionen lösen diese Zusatzabfrage bewusst nicht für jedes Mitglied aus. Es gibt kein Polling. Bei Bibliotheksupdates werden weiterhin keinerlei Hardwarebefehle oder Statusabfragen erzeugt.
 
 ## Empfohlener Test nach dem Update
 
 Für das Beispiel `M31 / A3 / Ausgang 1`:
 
-1. vorhandene Bibliothek auf 0.2.0 aktualisieren
+1. vorhandene Bibliothek auf 0.2.1 aktualisieren
 2. vorhandene `LCN Licht`-Instanz öffnen und **Übernehmen**
 3. prüfen, ob unter der Instanz `Status` und bei dimmbarer Leuchte zusätzlich `Helligkeit` sichtbar sind
 4. prüfen, ob der aktuelle LCN-Zustand korrekt übernommen wird

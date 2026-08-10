@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- Fehler aus 0.2.0 behoben: `LCN_SetIntensity()` wird vom Lichtmodul nicht mehr direkt aufgerufen.
+- Dimmer nutzt jetzt `RequestAction()` auf der nativen LCN-`Intensity`-Variable – denselben Standardaktionsweg wie die originale Symcon-Bedienung.
+- `Befehl ist laut Programmierung nicht erlaubt` aus der direkten `LCN_SetIntensity()`-Zeile kann dadurch nicht mehr von unserem Modul erzeugt werden.
+- Bei dimmbaren Leuchten ist ausschließlich `Intensity` für EIN/AUS und 0–100 % maßgeblich; `Status` wird nicht mehr mit der Helligkeit vermischt.
+- Heuristische Rückmeldeerkennung entfernt. Es werden nur noch eindeutige native Idents `Intensity`/`Status` oder eine explizit gewählte Rückmeldevariable akzeptiert.
+- Direkte Benutzeraktionen (Kachel, Statusvariable, Dimmer) lösen genau eine `LCN_RequestStatus()`-Synchronisation aus; Gruppenaktionen erzeugen keine zusätzliche Statusabfrage pro Mitglied.
+- Kein Polling, keine neuen Timer, kein Sollwert-Nachregeln und keine gespeicherten Hardwarebefehle.
+
 ## 0.2.0
 
 - `LCN Licht` vollständig auf echte Modulvariablen umgestellt.

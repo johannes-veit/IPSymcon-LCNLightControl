@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.2', 'Bibliotheksversion muss 0.2 sein');
+check(($library['version'] ?? null) === '0.2.1', 'Bibliotheksversion muss 0.2.1 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -42,6 +42,8 @@ check(!preg_match('/(?<!->)SetValue\s*\(/', $all), 'IPSModuleStrict darf eigene 
 check(!str_contains((string) file_get_contents($root . '/LCNLight/module.php'), 'RegisterTimer('), 'LCNLight darf für das 0.1.x-Update keine neuen Timer voraussetzen');
 check(!str_contains((string) file_get_contents($root . '/LCNLightGroup/module.php'), 'RegisterTimer('), 'LCNLightGroup darf für das 0.1.x-Update keine neuen Timer voraussetzen');
 check(!str_contains((string) file_get_contents($root . '/LCNLightGroup/module.php'), 'LCN_SetIntensity'), 'Lichtgruppe darf keine Helligkeits-/100%-Befehle senden');
+check(!preg_match('/(?<![A-Za-z0-9_])LCN_SetIntensity\s*\(/', preg_replace('/\/\/.*$/m', '', (string) file_get_contents($root . '/LCNLight/module.php'))), 'LCNLight darf LCN_SetIntensity nicht mehr direkt aufrufen');
+check(str_contains((string) file_get_contents($root . '/LCNLight/module.php'), 'RequestAction($intensityVariable, $level)'), 'LCNLight muss die native Intensity-Standardaktion nutzen');
 $lightHtml = (string) file_get_contents($root . '/LCNLight/module.html');
 check(!str_contains($lightHtml, 'lastToggleAt'), 'Lichtkachel darf schnelle echte Klicks nicht per Debounce verwerfen');
 check(!str_contains($lightHtml, 'busy ='), 'Lichtkachel darf während Befehlen nicht künstlich gesperrt/ausgegraut werden');

@@ -158,7 +158,12 @@ class LCNLight extends IPSModuleStrict
     {
         switch ($Ident) {
             case 'Status':
-                $this->SetPower((bool) $Value);
+                $result = $this->SetPower((bool) $Value);
+                if ($result) {
+                    // Nur bei direkter Benutzeraktion. Gruppen rufen SetPower() direkt auf
+                    // und erzeugen dadurch keine zusätzlichen Statusabfragen pro Mitglied.
+                    $this->RequestHardwareStatus();
+                }
                 break;
 
             case 'Brightness':
@@ -185,7 +190,13 @@ class LCNLight extends IPSModuleStrict
      */
     public function Toggle(): bool
     {
-        return $this->SendShortKey();
+        $result = $this->SendShortKey();
+        if ($result) {
+            // Ein einzelner Status-Request synchronisiert die native LCN-Rückmeldung.
+            // Keine Wiederholung und kein Polling.
+            $this->RequestHardwareStatus();
+        }
+        return $result;
     }
 
     /**
@@ -218,22 +229,30 @@ class LCNLight extends IPSModuleStrict
             return false;
         }
 
-        $outputInstance = $this->ReadPropertyInteger('OutputInstance');
-        if ($outputInstance <= 0 || !IPS_InstanceExists($outputInstance)) {
-            $this->SendDebug('SetLevel', 'Ungültige LCN-Ausgangsinstanz.', 0);
+        $intensityVariable = $this->ReadAttributeInteger('ActiveIntensityVariable');
+        if ($intensityVariable <= 0 || !IPS_VariableExists($intensityVariable)) {
+            $this->SendDebug('SetLevel', 'Keine gültige native LCN-Intensity-Variable vorhanden.', 0);
             return false;
         }
 
         $level = max(0, min(100, $Level));
 
         try {
-            // LCN_SetIntensity verlangt technisch einen Rampenparameter; 0 = sofort.
-            // Die in LCN-Pro programmierten Tastenrampen bleiben davon unberührt.
-            $result = LCN_SetIntensity($outputInstance, $level, 0);
-            $this->SendDebug('SetLevel', sprintf('Ausgang #%d einmalig auf %d %% gesetzt.', $outputInstance, $level), 0);
+            // Wichtig: Nicht LCN_SetIntensity() an einer möglicherweise unpassenden
+            // Instanz erzwingen. RequestAction führt exakt die Standardaktion der
+            // nativen LCN-Intensity-Variable aus – also denselben Weg wie die
+            // originale Symcon-Bedienung des LCN-Ausgangs.
+            $result = RequestAction($intensityVariable, $level);
+            $this->SendDebug('SetLevel', sprintf('Native INTENSITY #%d -> %d %% per RequestAction.', $intensityVariable, $level), 0);
+
+            if ($result) {
+                // Einmalige Synchronisation; keine periodische Abfrage/Nachregelung.
+                $this->RequestHardwareStatus();
+            }
+
             return (bool) $result;
         } catch (Throwable $e) {
-            $this->SendDebug('SetLevel', 'Fehler: ' . $e->getMessage(), 0);
+            $this->SendDebug('SetLevel', 'RequestAction fehlgeschlagen: ' . $e->getMessage(), 0);
             return false;
         }
     }
@@ -456,16 +475,11 @@ class LCNLight extends IPSModuleStrict
             return [0, 0];
         }
 
-        // Native LCN-Ausgänge verwenden üblicherweise die Idents INTENSITY und STATUS.
-        $intensity = $this->FindVariableByIdents($outputInstance, ['INTENSITY', 'Intensity', 'intensity']);
-        $status = $this->FindVariableByIdents($outputInstance, ['STATUS', 'Status', 'status']);
-
-        if ($intensity <= 0) {
-            $intensity = $this->FindBestFeedbackVariable($outputInstance, true, [$status]);
-        }
-        if ($status <= 0) {
-            $status = $this->FindBestFeedbackVariable($outputInstance, false, [$intensity]);
-        }
+        // Bei nativen LCN-Ausgangsinstanzen sind die Rückmeldungen eindeutig über
+        // ihre Idents erkennbar. Bewusst KEINE heuristische Suche mehr: Ein falscher
+        // Treffer darf niemals den Lichtstatus nach einigen Sekunden zurücksetzen.
+        $intensity = $this->FindVariableByIdents($outputInstance, ['Intensity', 'INTENSITY', 'intensity']);
+        $status = $this->FindVariableByIdents($outputInstance, ['Status', 'STATUS', 'status']);
 
         return [$intensity, $status];
     }
@@ -481,68 +495,13 @@ class LCNLight extends IPSModuleStrict
         return 0;
     }
 
-    private function FindBestFeedbackVariable(int $ParentID, bool $PreferLevel, array $Excluded): int
-    {
-        $bestID = 0;
-        $bestScore = PHP_INT_MIN;
-
-        foreach (IPS_GetChildrenIDs($ParentID) as $childID) {
-            if (!IPS_VariableExists($childID) || in_array($childID, $Excluded, true)) {
-                continue;
-            }
-
-            $variable = IPS_GetVariable($childID);
-            $type = (int) ($variable['VariableType'] ?? -1);
-            if (!in_array($type, [0, 1, 2], true)) {
-                continue;
-            }
-
-            $object = IPS_GetObject($childID);
-            $search = strtolower(
-                (string) ($object['ObjectName'] ?? '') . ' ' .
-                (string) ($object['ObjectIdent'] ?? '') . ' ' .
-                (string) ($variable['VariableProfile'] ?? '') . ' ' .
-                (string) ($variable['VariableCustomProfile'] ?? '')
-            );
-
-            $score = 0;
-            if ($PreferLevel) {
-                if ($type === 1 || $type === 2) {
-                    $score += 50;
-                }
-                foreach (['intensity', 'intensität', 'intensitaet', 'helligkeit', 'brightness', 'dimm'] as $keyword) {
-                    if (str_contains($search, $keyword)) {
-                        $score += 50;
-                    }
-                }
-                if (str_contains($search, '~intensity')) {
-                    $score += 150;
-                }
-            } else {
-                if ($type === 0) {
-                    $score += 100;
-                }
-                foreach (['status', 'state', 'schalt'] as $keyword) {
-                    if (str_contains($search, $keyword)) {
-                        $score += 50;
-                    }
-                }
-            }
-
-            if ($score > $bestScore && $score > 0) {
-                $bestScore = $score;
-                $bestID = $childID;
-            }
-        }
-
-        return $bestID;
-    }
 
     /** @return array{valid:bool,on:bool,level:int} */
     private function ReadFeedbackSnapshot(): array
     {
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
         $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
+        $dimmable = $this->ReadPropertyBoolean('Dimmable');
 
         $levelKnown = false;
         $statusKnown = false;
@@ -552,11 +511,11 @@ class LCNLight extends IPSModuleStrict
         if ($intensityID > 0 && IPS_VariableExists($intensityID)) {
             try {
                 $raw = GetValue($intensityID);
-                if (is_bool($raw)) {
-                    $level = $raw ? 100 : 0;
-                    $levelKnown = true;
-                } elseif (is_int($raw) || is_float($raw)) {
+                if (is_int($raw) || is_float($raw)) {
                     $level = max(0, min(100, (int) round((float) $raw)));
+                    $levelKnown = true;
+                } elseif (is_bool($raw)) {
+                    $level = $raw ? 100 : 0;
                     $levelKnown = true;
                 }
             } catch (Throwable $e) {
@@ -579,22 +538,27 @@ class LCNLight extends IPSModuleStrict
             }
         }
 
-        if (!$levelKnown && !$statusKnown) {
-            return ['valid' => false, 'on' => false, 'level' => 0];
+        if ($dimmable) {
+            // Für Dimmer ist INTENSITY die maßgebliche Rückmeldung. STATUS wird
+            // bewusst nicht mit ODER verknüpft, da unterschiedliche native LCN-
+            // Statusmeldungen zeitversetzt eintreffen können. Das führte in 0.2.0
+            // dazu, dass ein eingeschaltetes Licht später fälschlich als AUS erschien.
+            if (!$levelKnown) {
+                return ['valid' => false, 'on' => false, 'level' => 0];
+            }
+            return ['valid' => true, 'on' => $level > 0, 'level' => $level];
         }
 
-        if ($levelKnown && $statusKnown) {
-            // LCN kann STATUS und INTENSITY nacheinander melden. EIN gilt sobald eine echte Quelle
-            // EIN/>0 meldet; AUS erst wenn beide AUS/0 melden. So entsteht kein 0-/AUS-Blitzer.
-            $on = $statusOn || $level > 0;
-        } elseif ($levelKnown) {
-            $on = $level > 0;
-        } else {
-            $on = $statusOn;
-            $level = $on ? max(1, $this->ReadAttributeInteger('LastLevel')) : 0;
+        // Bei nicht dimmbaren Leuchten ist STATUS bevorzugt. Falls eine LCN-
+        // Ausgangsinstanz nur INTENSITY liefert, kann >0 als Rückfall dienen.
+        if ($statusKnown) {
+            return ['valid' => true, 'on' => $statusOn, 'level' => $statusOn ? 100 : 0];
+        }
+        if ($levelKnown) {
+            return ['valid' => true, 'on' => $level > 0, 'level' => $level > 0 ? 100 : 0];
         }
 
-        return ['valid' => true, 'on' => $on, 'level' => $level];
+        return ['valid' => false, 'on' => false, 'level' => 0];
     }
 
     private function GetPowerStateInternal(): bool

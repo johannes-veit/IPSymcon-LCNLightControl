@@ -97,7 +97,8 @@ function SetValue(int $id, mixed $v): void { $GLOBALS['SIM']['variables'][$id]['
 function IPS_GetName(int $id): string { return $GLOBALS['SIM']['instances'][$id]['name'] ?? ('#'.$id); }
 function IPS_GetInstance(int $id): array { return ['ModuleInfo'=>['ModuleID'=>$GLOBALS['SIM']['instances'][$id]['moduleID'] ?? '']]; }
 function LCN_SendCommand(int $id, string $fn, string $data): bool { $GLOBALS['SIM']['commands'][] = ['send',$id,$fn,$data]; return true; }
-function LCN_SetIntensity(int $id, int $level, int $ramp): bool { $GLOBALS['SIM']['commands'][] = ['level',$id,$level,$ramp]; return true; }
+function LCN_SetIntensity(int $id, int $level, int $ramp): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-level',$id,$level,$ramp]; return true; }
+function RequestAction(int $id, mixed $value): bool { $GLOBALS['SIM']['commands'][] = ['requestAction',$id,$value]; return true; }
 function LCN_RequestStatus(int $id): bool { $GLOBALS['SIM']['commands'][] = ['status',$id]; return true; }
 
 require_once dirname(__DIR__) . '/LCNLight/module.php';
@@ -138,11 +139,14 @@ assertTrue($light->GetPowerState() === 1, 'GetPowerState EIN');
 $beforeRapid = count($GLOBALS['SIM']['commands']);
 $light->Toggle();
 $light->Toggle();
-assertTrue(count($GLOBALS['SIM']['commands']) === $beforeRapid + 2, 'Zwei schnelle Toggle-Aufrufe müssen zwei LCN-Befehle ergeben');
-assertTrue(end($GLOBALS['SIM']['commands'])[3] === 'K---00100000', 'A3 TS-Kurzbefehl falsch');
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeRapid + 4, 'Zwei schnelle Toggle-Aufrufe müssen zwei TS-Befehle plus zwei einmalige Statusabfragen ergeben');
+$recent = array_slice($GLOBALS['SIM']['commands'], -4);
+assertTrue($recent[0] === ['send',200,'TS','K---00100000'] && $recent[2] === ['send',200,'TS','K---00100000'], 'A3 TS-Kurzbefehl falsch');
 $light->SetLevel(33);
-$last = end($GLOBALS['SIM']['commands']);
-assertTrue($last === ['level',300,33,0], 'LCN_SetIntensity muss einmalig 33%, Rampe 0 senden');
+$recent = array_slice($GLOBALS['SIM']['commands'], -2);
+assertTrue($recent[0] === ['requestAction',301,33], 'Dimmer muss native Intensity per RequestAction auf 33% setzen');
+assertTrue($recent[1] === ['status',200], 'Dimmer muss danach genau eine Statussynchronisation anfordern');
+assertTrue(!in_array('forbidden-level', array_column($GLOBALS['SIM']['commands'], 0), true), 'LCN_SetIntensity darf vom Lichtmodul nicht direkt benutzt werden');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 55, 'Slider darf eigenen Istwert nicht optimistisch setzen');
 $GLOBALS['SIM']['variables'][301]['value'] = 33;
 $light->MessageSink(time(), 301, 10603, []);
@@ -152,11 +156,11 @@ $light->MessageSink(time(), 302, 10603, []);
 assertTrue($light->GetPowerState() === 1, 'Asynchrones Status AUS darf bei Intensity >0 keinen AUS-Blitzer erzeugen');
 $GLOBALS['SIM']['variables'][301]['value'] = 0;
 $light->MessageSink(time(), 301, 10603, []);
-assertTrue($light->GetPowerState() === 0, 'AUS erst wenn Status und Intensity AUS/0 melden');
+assertTrue($light->GetPowerState() === 0, 'Dimmbares Licht muss bei Intensity 0 AUS sein');
 $GLOBALS['SIM']['variables'][302]['value'] = true;
 $light->MessageSink(time(), 302, 10603, []);
-assertTrue($light->GetPowerState() === 1, 'Status EIN muss bei noch 0% Intensity bereits EIN anzeigen');
-assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 1 || GetValue($light->GetIDForIdent('Brightness')) === 33, 'Beim EIN darf Helligkeit nicht auf 0 bleiben');
+assertTrue($light->GetPowerState() === 0, 'Status darf bei dimmbaren Leuchten Intensity 0 nicht überschreiben');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 0, 'Bei Intensity 0 muss Helligkeit 0 bleiben');
 $GLOBALS['SIM']['variables'][301]['value'] = 33;
 $light->MessageSink(time(), 301, 10603, []);
 $GLOBALS['SIM']['instances'][1000]['name'] = 'EG Wohnen Kamin neu';
