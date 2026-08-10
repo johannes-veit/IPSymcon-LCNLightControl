@@ -16,14 +16,14 @@ class LCNLightGroup extends IPSModuleStrict
 
         $this->RegisterPropertyString('Members', '[]');
         $this->RegisterAttributeString('FeedbackVariables', '[]');
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
     }
 
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
         $this->DetachFeedbackMessages();
         $this->ResetReferences();
 

@@ -22,14 +22,14 @@ class LCNLight extends IPSModuleStrict
 
         $this->RegisterAttributeInteger('ActiveFeedbackVariable', 0);
 
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
     }
 
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
         $this->DetachOldFeedback();
         $this->ResetReferences();
 

@@ -14,14 +14,14 @@ class LCNCommand extends IPSModuleStrict
         $this->RegisterPropertyInteger('SendModule', 0);
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
     }
 
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML);
+        $this->SetVisualizationType(1);
         $this->ResetReferences();
 
         $sendModule = $this->ReadPropertyInteger('SendModule');
