@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.4.0', 'Bibliotheksversion muss 0.4.0 sein');
+check(($library['version'] ?? null) === '0.5.0', 'Bibliotheksversion muss 0.5.0 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -44,11 +44,17 @@ check(!str_contains($light, 'RegisterTimer('), 'LCNLight darf keine periodischen
 check(!str_contains($light, 'IPS_GetInstanceListByModuleID'), 'Automatische globale LCN-Rückmeldesuche muss entfernt sein');
 check(!str_contains($light, 'ResolveStatusVariable'), 'Zweite STATUS-Rückmeldung darf nicht mehr ausgewertet werden');
 check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
-check(str_contains($light, '$this->ApplyFeedbackLevel($level, time());'), 'Dimmer muss erfolgreichen Zielwert lokal spiegeln');
+check(str_contains($light, '$this->ApplyLocalDimmingState($visualLevel, $lcnLevel);'), 'Dimmer muss erfolgreichen visuellen Zielwert lokal spiegeln');
 check(str_contains($light, '$Data[1] === false'), 'Unveränderte VM_UPDATE-Wiederholungen müssen ignoriert werden');
 check(str_contains($light, 'IsValidNativeIntensityVariable'), 'Manuelle Feedbackvariable muss streng validiert werden');
 check(str_contains($form, 'Rückmeldung wird bewusst nicht mehr automatisch gesucht'), 'Formular muss manuelle Rückmeldung erklären');
 check(!str_contains($form, 'Native LCN-Ausgangsinstanz für Rückmeldung'), 'Alte automatische/OutputInstance-Auswahl darf nicht mehr sichtbar sein');
+check(str_contains($light, "RegisterPropertyInteger('LightType'"), 'Leuchtmittel-/Dimmart-Auswahl fehlt');
+check(str_contains($light, 'LED_SPOT_MIN_OUTPUT = 30'), '30%-Mindestwert für 230-V-LED-Spots fehlt');
+check(str_contains($light, 'MapVisualToLCNLevel'), 'Visu-zu-LCN-Dimmkennlinie fehlt');
+check(str_contains($light, 'MapLCNToVisualLevel'), 'LCN-zu-Visu-Rückrechnung fehlt');
+check(str_contains($form, '230 V LED-Spot direkt am LCN-Ausgang'), 'Formularoption für 230-V-LED-Spot fehlt');
+check(str_contains($form, 'LED-Panel / Controller über LCN-AO1R'), 'Formularoption für AO1R fehlt');
 
 $group = (string) file_get_contents($root . '/LCNLightGroup/module.php');
 check(!str_contains($group, 'LCN_SetIntensity'), 'Lichtgruppe darf keine 100%-/Helligkeitsbefehle senden');

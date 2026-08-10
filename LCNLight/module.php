@@ -14,6 +14,11 @@ class LCNLight extends IPSModuleStrict
     // Native IP-Symcon "LCN Unit" instance.
     private const LCN_UNIT_MODULE_ID = '{2D871359-14D8-493F-9B01-26432E3A710F}';
 
+    // Dimmkennlinien / Leuchtmittel
+    private const LIGHT_TYPE_230V_LED_SPOT = 0;
+    private const LIGHT_TYPE_AO1R = 1;
+    private const LED_SPOT_MIN_OUTPUT = 30;
+
     public function Create(): void
     {
         parent::Create();
@@ -23,6 +28,9 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterPropertyInteger('Key', 1);
         $this->RegisterPropertyInteger('OutputNumber', 1);
         $this->RegisterPropertyBoolean('Dimmable', false);
+        // 0 = 230-V-LED-Spot direkt am elektronischen LCN-Ausgang,
+        // 1 = LED-Panel/EVG über LCN-AO1R (linear 0..100 %).
+        $this->RegisterPropertyInteger('LightType', self::LIGHT_TYPE_230V_LED_SPOT);
 
         // FeedbackVariable is deliberately the authoritative feedback source in 0.4.x.
         // It must point to the native LCN output variable "Intensity".
@@ -66,6 +74,12 @@ class LCNLight extends IPSModuleStrict
         }
         if (!property_exists($data->configuration, 'FeedbackVariable')) {
             $data->configuration->FeedbackVariable = 0;
+            $changed = true;
+        }
+        // Existing dimmable 0.4.x installations used the Wohnzimmer-style direct
+        // 230-V LED spots. Preserve that behaviour as the migration default.
+        if (!property_exists($data->configuration, 'LightType')) {
+            $data->configuration->LightType = self::LIGHT_TYPE_230V_LED_SPOT;
             $changed = true;
         }
         if (!property_exists($data->configuration, 'OutputInstance')) {
@@ -294,20 +308,34 @@ class LCNLight extends IPSModuleStrict
         }
 
         $output = $this->GetOutputNumber();
-        $level = max(0, min(100, $Level));
+        $visualLevel = max(0, min(100, $Level));
+        $lcnLevel = $this->MapVisualToLCNLevel($visualLevel);
         $function = 'A' . $output;
-        $data = sprintf('DI%03d000', $level);
+        $data = sprintf('DI%03d000', $lcnLevel);
 
         try {
             $result = (bool) LCN_SendCommand($sendModule, $function, $data);
-            $this->SendDebug('SetLevel', sprintf('PCK %s%s -> %d %% über #%d', $function, $data, $level, $sendModule), 0);
+            $this->SendDebug(
+                'SetLevel',
+                sprintf(
+                    'Visu %d %% -> LCN %d %% (%s), PCK %s%s über #%d',
+                    $visualLevel,
+                    $lcnLevel,
+                    $this->GetLightTypeLabel(),
+                    $function,
+                    $data,
+                    $sendModule
+                ),
+                0
+            );
             if (!$result) {
                 return false;
             }
 
-            // Keep native visualization stable immediately. A genuine subsequent
-            // hardware feedback change remains authoritative and overwrites this.
-            $this->ApplyFeedbackLevel($level, time());
+            // Mirror the *visual* value immediately. For 230-V LED spots, visual
+            // 0 % means the lowest usable dim level (LCN 30 %), not OFF. OFF is
+            // still controlled exclusively by the Status/Memory short command.
+            $this->ApplyLocalDimmingState($visualLevel, $lcnLevel);
             return true;
         } catch (Throwable $e) {
             $this->SendDebug('SetLevel', 'LCN_SendCommand fehlgeschlagen: ' . $e->getMessage(), 0);
@@ -494,22 +522,58 @@ class LCNLight extends IPSModuleStrict
 
     private function ApplyFeedbackLevel(int $Level, int $Timestamp): void
     {
-        $level = max(0, min(100, $Level));
-        $on = $level > 0;
+        $lcnLevel = max(0, min(100, $Level));
+        $visualLevel = $this->MapLCNToVisualLevel($lcnLevel);
+        $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
 
         $this->SetVariableIfChanged('Status', $on);
         if ($this->ReadPropertyBoolean('Dimmable')) {
-            $this->SetVariableIfChanged('Brightness', $level);
+            $this->SetVariableIfChanged('Brightness', $visualLevel);
         }
 
-        if ($level > 0) {
-            $this->WriteAttributeInteger('LastLevel', $level);
+        // Remember the visual level whenever the lamp is actually on. For the
+        // 230-V spot curve, visual 0 % is a valid minimum brightness (LCN 30 %).
+        if ($on) {
+            $this->WriteAttributeInteger('LastLevel', $visualLevel);
         }
         $this->WriteAttributeBoolean('LastOn', $on);
         $this->WriteAttributeBoolean('FeedbackValid', true);
         $this->WriteAttributeInteger('LastFeedbackTimestamp', $Timestamp > 0 ? $Timestamp : time());
 
-        $this->SendDebug('Feedback', sprintf('INTENSITY=%d%% -> %s', $level, $on ? 'EIN' : 'AUS'), 0);
+        $this->SendDebug(
+            'Feedback',
+            sprintf(
+                'LCN INTENSITY=%d%% -> Visu=%d%% -> %s (%s)',
+                $lcnLevel,
+                $visualLevel,
+                $on ? 'EIN' : 'AUS',
+                $this->GetLightTypeLabel()
+            ),
+            0
+        );
+    }
+
+    /**
+     * Mirrors a successful dimming command without waiting for feedback.
+     * $VisualLevel is always 0..100 in the Symcon UI; $LCNLevel is the mapped
+     * physical output value sent to LCN.
+     */
+    private function ApplyLocalDimmingState(int $VisualLevel, int $LCNLevel): void
+    {
+        $visualLevel = max(0, min(100, $VisualLevel));
+        $lcnLevel = max(0, min(100, $LCNLevel));
+        $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
+
+        $this->SetVariableIfChanged('Status', $on);
+        if ($this->ReadPropertyBoolean('Dimmable')) {
+            $this->SetVariableIfChanged('Brightness', $visualLevel);
+        }
+
+        if ($on) {
+            $this->WriteAttributeInteger('LastLevel', $visualLevel);
+        }
+        $this->WriteAttributeBoolean('LastOn', $on);
+        $this->WriteAttributeBoolean('FeedbackValid', true);
     }
 
     private function SendShortKey(): bool
@@ -563,6 +627,73 @@ class LCNLight extends IPSModuleStrict
     private function GetOutputNumber(): int
     {
         return max(1, min(4, $this->ReadPropertyInteger('OutputNumber')));
+    }
+
+
+    private function GetLightType(): int
+    {
+        $type = $this->ReadPropertyInteger('LightType');
+        return in_array($type, [self::LIGHT_TYPE_230V_LED_SPOT, self::LIGHT_TYPE_AO1R], true)
+            ? $type
+            : self::LIGHT_TYPE_230V_LED_SPOT;
+    }
+
+    private function GetLightTypeLabel(): string
+    {
+        return $this->GetLightType() === self::LIGHT_TYPE_AO1R
+            ? 'LED-Panel / AO1R 0-10 V'
+            : '230-V LED-Spot 30-100 %';
+    }
+
+    /**
+     * Converts the 0..100 % value shown in Symcon to the physical LCN output.
+     *
+     * 230-V LED spot:
+     *   visual 0 %   -> LCN 30 % (lowest usable illuminated level)
+     *   visual 100 % -> LCN 100 %
+     *   OFF is deliberately NOT encoded by the slider; use the Status switch.
+     *
+     * AO1R / 0-10 V:
+     *   visual 0..100 % -> LCN 0..100 % linearly.
+     */
+    private function MapVisualToLCNLevel(int $VisualLevel): int
+    {
+        $visual = max(0, min(100, $VisualLevel));
+        if ($this->GetLightType() === self::LIGHT_TYPE_AO1R) {
+            return $visual;
+        }
+
+        $range = 100 - self::LED_SPOT_MIN_OUTPUT;
+        return self::LED_SPOT_MIN_OUTPUT + (int) round(($visual / 100) * $range);
+    }
+
+    /** Converts native LCN Intensity back to the user-facing 0..100 % scale. */
+    private function MapLCNToVisualLevel(int $LCNLevel): int
+    {
+        $lcn = max(0, min(100, $LCNLevel));
+        if ($this->GetLightType() === self::LIGHT_TYPE_AO1R) {
+            return $lcn;
+        }
+
+        // Values below 30 % are below the usable illumination range of the tested
+        // 230-V spots. Display them as 0 % instead of exposing an unusable range.
+        if ($lcn <= self::LED_SPOT_MIN_OUTPUT) {
+            return 0;
+        }
+
+        $range = 100 - self::LED_SPOT_MIN_OUTPUT;
+        return max(0, min(100, (int) round((($lcn - self::LED_SPOT_MIN_OUTPUT) / $range) * 100)));
+    }
+
+    /** Whether the selected lamp type is visibly/effectively on at this LCN value. */
+    private function IsLCNLevelEffectivelyOn(int $LCNLevel): bool
+    {
+        $lcn = max(0, min(100, $LCNLevel));
+        if ($this->GetLightType() === self::LIGHT_TYPE_AO1R) {
+            return $lcn > 0;
+        }
+
+        return $lcn >= self::LED_SPOT_MIN_OUTPUT;
     }
 
     /**
@@ -709,7 +840,7 @@ class LCNLight extends IPSModuleStrict
             $this->NormalizeTable($this->ReadPropertyString('Table')),
             $this->ReadPropertyInteger('Key'),
             $this->GetOutputNumber(),
-            $this->ReadPropertyBoolean('Dimmable') ? ' · dimmbar' : ''
+            $this->ReadPropertyBoolean('Dimmable') ? ' · dimmbar · ' . $this->GetLightTypeLabel() : ''
         );
 
         if ($IntensityVariable > 0) {

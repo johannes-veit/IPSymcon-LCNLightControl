@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- Auswahl **Leuchtmittel / Dimmart** für dimmbare Leuchten ergänzt
+- **230-V LED-Spot direkt am LCN-Ausgang:** nutzbarer LCN-Bereich 30–100 % wird auf 0–100 % in der Symcon-Visu skaliert
+- beim 230-V-Spot bedeutet Regler 0 % = LCN 30 % (kleinste nutzbare Leuchtstufe); AUS bleibt ausschließlich der Status-/Memory-Kurzbefehl
+- **LED-Panel / Controller über LCN-AO1R:** lineare 0–100-%-Übertragung ohne Skalierung
+- Rückmeldung `Intensity` wird abhängig von der gewählten Dimmart in den Visualisierungswert zurückgerechnet
+- bestehende 0.4.x-Instanzen migrieren standardmäßig auf 230-V-LED-Spot, damit das getestete Wohnzimmer-Verhalten erhalten bleibt
+- keine Änderung an Gruppen-, Zentral-, Memory- oder GT8-Logik
+
+
 ## 0.4.0
 
 - automatische LCN-Rückmeldeerkennung entfernt

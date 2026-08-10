@@ -143,6 +143,7 @@ $light->SetTestProperty('OutputNumber', 1);
 $light->SetTestProperty('Table', 'A');
 $light->SetTestProperty('Key', 3);
 $light->SetTestProperty('Dimmable', true);
+$light->SetTestProperty('LightType', 1); // AO1R: linear 0..100 %
 $light->SetTestProperty('FeedbackVariable', 301);
 $light->ApplyChanges();
 
@@ -251,6 +252,72 @@ $migrated = $light->Migrate((string) $persist);
 assertTrue($migrated !== '', 'Migrate muss alte OutputInstance-Auswahl in FeedbackVariable überführen');
 $m = json_decode($migrated, true);
 assertTrue(($m['configuration']['FeedbackVariable'] ?? null) === 301, 'Migrate muss native Intensity #301 übernehmen');
+assertTrue(($m['configuration']['LightType'] ?? null) === 0, 'Bestehende 0.4.x-Instanz muss standardmäßig auf 230-V-LED-Spot migrieren');
+
+// 230-V LED spot mapping: visual 0..100 % -> physical LCN 30..100 %.
+$GLOBALS['SIM']['instances'][310] = [
+    'name'=>'Ausgang 2',
+    'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
+    'connectionID'=>999,
+    'properties'=>['Unit'=>0,'Channel'=>1]
+];
+$GLOBALS['SIM']['variables'][311] = ['VariableType'=>1,'VariableProfile'=>'~Intensity.100','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>30];
+$GLOBALS['SIM']['objects'][311] = ['ObjectName'=>'Intensität','ObjectIdent'=>'Intensity','ParentID'=>310];
+$GLOBALS['SIM']['children'][310][] = 311;
+
+$spot = new LCNLight(1010);
+$GLOBALS['SIM']['instances'][1010]['name'] = '230V LED Spot';
+$GLOBALS['SIM']['instances'][1010]['moduleID'] = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
+$spot->Create();
+$spot->SetTestProperty('SendModule', 200);
+$spot->SetTestProperty('OutputNumber', 2);
+$spot->SetTestProperty('Table', 'A');
+$spot->SetTestProperty('Key', 4);
+$spot->SetTestProperty('Dimmable', true);
+$spot->SetTestProperty('LightType', 0);
+$spot->SetTestProperty('FeedbackVariable', 311);
+$spot->ApplyChanges();
+assertTrue(GetValue($spot->GetIDForIdent('Status')) === true, 'LCN 30% muss beim 230-V-Spot als EIN gelten');
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 0, 'LCN 30% muss beim 230-V-Spot als Visu 0% erscheinen');
+
+$beforeSpot0 = count($GLOBALS['SIM']['commands']);
+$spot->SetLevel(0);
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeSpot0 + 1, 'Spot 0% muss genau einen Dimm-Befehl senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'A2','DI030000'], 'Spot Visu 0% muss LCN 30% senden');
+assertTrue(GetValue($spot->GetIDForIdent('Status')) === true, 'Spot-Regler 0% ist Mindesthelligkeit und darf Status nicht ausschalten');
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 0, 'Spot-Regler muss nach Mindesthelligkeit Visu 0% anzeigen');
+
+$beforeSpot50 = count($GLOBALS['SIM']['commands']);
+$spot->SetLevel(50);
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeSpot50 + 1, 'Spot 50% muss genau einen Dimm-Befehl senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'A2','DI065000'], 'Spot Visu 50% muss LCN 65% senden');
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 50, 'Spot Visu muss 50% beibehalten');
+
+// Native feedback is mapped back from physical to visual scale.
+$GLOBALS['SIM']['variables'][311]['value'] = 65;
+$spot->MessageSink(time(), 311, 10603, [65, true, 30, time()]);
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 50, 'LCN 65% muss als Spot-Visu 50% zurückgerechnet werden');
+$GLOBALS['SIM']['variables'][311]['value'] = 100;
+$spot->MessageSink(time(), 311, 10603, [100, true, 65, time()]);
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 100, 'LCN 100% muss als Spot-Visu 100% erscheinen');
+$GLOBALS['SIM']['variables'][311]['value'] = 20;
+$spot->MessageSink(time(), 311, 10603, [20, true, 100, time()]);
+assertTrue(GetValue($spot->GetIDForIdent('Status')) === false, 'LCN unter 30% muss beim getesteten 230-V-Spot als effektiv AUS gelten');
+assertTrue(GetValue($spot->GetIDForIdent('Brightness')) === 0, 'LCN unter 30% darf keinen unbrauchbaren Prozentbereich in der Visu zeigen');
+
+// AO1R remains exactly linear including 0% = off.
+$light->SetTestProperty('LightType', 1);
+$light->ApplyChanges();
+$beforeAo0 = count($GLOBALS['SIM']['commands']);
+$light->SetLevel(0);
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeAo0 + 1, 'AO1R 0% muss genau einen Befehl senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'A1','DI000000'], 'AO1R Visu 0% muss LCN 0% senden');
+assertTrue(GetValue($light->GetIDForIdent('Status')) === false, 'AO1R 0% muss Status AUS setzen');
+$beforeAo50 = count($GLOBALS['SIM']['commands']);
+$light->SetLevel(50);
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeAo50 + 1, 'AO1R 50% muss genau einen Befehl senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'A1','DI050000'], 'AO1R Visu 50% muss LCN 50% linear senden');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 50, 'AO1R Visu 50% muss 50% bleiben');
 
 // Dimmable false: no wasted Dimmer/Brightness variables.
 $light->SetTestProperty('Dimmable', false);

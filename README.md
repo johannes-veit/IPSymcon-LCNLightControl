@@ -1,26 +1,19 @@
 # LCN Light Control für IP-Symcon 9
 
-## Version 0.4.0
+## Version 0.5.0
 
-Version 0.4.0 beseitigt die bisherige automatische Rückmeldeerkennung vollständig. Sie war in realen LCN-/Symcon-Installationen nicht zuverlässig genug und konnte eine falsche bzw. ungeeignete Rückmeldung auswählen.
+Version 0.5.0 ergänzt für dimmbare Leuchten eine Auswahl der **Leuchtmittel-/Dimmart**. Damit kann dieselbe Symcon-Visualisierung 0–100 % verwenden, obwohl unterschiedliche LCN-/Leuchtmittel-Kombinationen einen unterschiedlichen technisch nutzbaren Ausgangsbereich haben.
 
-Die Rückmeldung wird jetzt **einmal eindeutig manuell** zugeordnet: Es wird ausschließlich die native IP-Symcon-LCN-Variable **`Intensität / Intensity`** des betreffenden LCN-Ausgangs ausgewählt. Diese eine Variable ist die einzige externe Istquelle des Moduls.
+Die in Version 0.4.0 stabilisierte Grundlogik bleibt erhalten:
 
-Zusätzlich wurde das Verhalten der nativen Symcon-Visualisierung korrigiert: Nach einem erfolgreich gesendeten Schalt- oder Dimm-Befehl schreibt das Modul den neuen Zustand sofort in seine eigenen Variablen. Dadurch fällt die Visualisierung nach dem internen Aktions-Timeout nicht mehr auf den vorherigen Wert zurück. Eine spätere **echte Änderung** der gewählten LCN-Intensity-Rückmeldung überschreibt den lokalen Wert wieder. Damit bleibt eine Bedienung am GT8 maßgeblich.
-
-Wesentliche Regeln:
-
-- EIN/AUS: ausschließlich virtueller LCN-Kurzbefehl
-- Dimmen: einmaliger direkter PCK-Wert 0–100 %
+- EIN/AUS ausschließlich über virtuellen LCN-Kurzbefehl / Memory-Taste
+- GT8 und die LCN-Programmierung bleiben maßgeblich
 - keine Rampeneinstellung in Symcon
-- kein periodisches Polling
 - keine Sollwertnachführung
-- keine zweite STATUS-Rückmeldung
-- unveränderte LCN-Memory-Logik
-
-## Updateprinzip
-
-Bibliotheks-GUID, Modul-GUIDs und Prefixe bleiben unverändert. Der **gesamte Inhalt des GitHub-Repository-Ordners** kann bei einem Update durch den Inhalt dieser Version ersetzt werden. Den lokalen `.git`-Ordner von GitHub Desktop nicht löschen.
+- kein periodisches Polling
+- native LCN-`Intensity / Intensität` wird weiterhin einmal manuell als Rückmeldung ausgewählt
+- Lichtgruppen senden nur normale Memory-Kurzbefehle
+- Zentralbefehle benötigen weiterhin keinen Ausgang
 
 ## 1. LCN Licht (`LCNLight`)
 
@@ -31,9 +24,42 @@ Bibliotheks-GUID, Modul-GUIDs und Prefixe bleiben unverändert. Der **gesamte In
 - **Taste 1–8**
 - **Ausgang 1–4**
 - **Dimmbar: Ja/Nein**
-- **LCN Intensität / Intensity** – native Rückmeldevariable des zugehörigen LCN-Ausgangs
+- **Leuchtmittel / Dimmart**
+- **LCN Intensität / Intensity** – native Rückmeldevariable des zugehörigen Ausgangs
 
-Die Rückmeldevariable wird nicht mehr automatisch gesucht. Das Modul akzeptiert nur eine numerische Variable, die unter einer nativen IP-Symcon-`LCN Unit` mit `Unit = 0` liegt und eindeutig als `Intensity/Intensität` erkennbar ist. Dadurch kann nicht versehentlich die eigene `Helligkeit`-Variable des LCN-Light-Control-Moduls ausgewählt werden.
+### Leuchtmittel / Dimmart
+
+#### A) 230 V LED-Spot direkt am LCN-Ausgang
+
+Für die getesteten 230-V-LED-Spots ist der Bereich unter 30 % praktisch nicht nutzbar. Deshalb wird dieser Bereich in Symcon vollständig ausgeblendet.
+
+Die Visualisierung bleibt trotzdem bei **0–100 %**:
+
+- Visu 0 % → LCN 30 %
+- Visu 50 % → LCN 65 %
+- Visu 100 % → LCN 100 %
+
+Die Umrechnung erfolgt linear innerhalb des nutzbaren Bereichs 30–100 %.
+
+**Wichtig:** Beim 230-V-Spot bedeutet `0 %` am Helligkeitsregler die **kleinste nutzbare Leuchtstufe**, nicht AUS. AUS wird weiterhin ausschließlich über den Schalter **Status** ausgelöst. Dadurch bleibt die LCN-Memory-Tastenlogik unverändert.
+
+Die Rückmeldung wird ebenfalls zurückgerechnet:
+
+- LCN 30 % → Visu 0 %
+- LCN 65 % → Visu 50 %
+- LCN 100 % → Visu 100 %
+
+LCN-Werte unter 30 % werden als nicht nutzbarer Bereich behandelt und in der Visualisierung als 0 % / effektiv AUS dargestellt.
+
+#### B) LED-Panel / Controller über LCN-AO1R
+
+Hier erfolgt keine Skalierung:
+
+- Visu 0 % → LCN 0 %
+- Visu 50 % → LCN 50 %
+- Visu 100 % → LCN 100 %
+
+Die native Rückmeldung wird ebenfalls linear 1:1 übernommen.
 
 ### EIN/AUS
 
@@ -41,9 +67,7 @@ Die Symcon-Variable **Status** sendet beim Betätigen exakt einen virtuellen LCN
 
 `TS K---00100000`
 
-Die eigentliche Memory-/Rampenlogik bleibt in LCN-Pro. Das Modul setzt bei EIN/AUS weder 0 % noch 100 % direkt auf den Ausgang.
-
-Nach erfolgreichem Senden wird die eigene Statusvariable sofort auf den vom Benutzer gewählten Zustand gesetzt. Damit bleibt die native Symcon-Kachel stabil und fällt nicht nach einigen Sekunden auf den alten Wert zurück.
+Die eigentliche Memory-/Rampenlogik bleibt vollständig in LCN-Pro. Das Modul setzt beim normalen EIN/AUS-Befehl keinen direkten Prozentwert auf den Ausgang.
 
 ### Dimmen
 
@@ -52,85 +76,77 @@ Bei `Dimmbar = Ja` werden zusätzlich angelegt:
 - **Dimmen** – kleiner Schalter zum Ein-/Ausblenden des Reglers
 - **Helligkeit** – nativer 0–100-%-Schieberegler
 
-Der Prozentwert wird einmalig als PCK-Ausgangsbefehl gesendet, z. B. 33 % an Ausgang 1 als:
-
-`A1` + `DI033000`
-
-Nach erfolgreichem Senden übernimmt die eigene Helligkeitsvariable sofort den Zielwert. Es gibt keine spätere Sollwertnachführung.
+Der Wert wird abhängig von der gewählten Leuchtmittelart umgerechnet und anschließend einmalig per PCK an den gewählten LCN-Ausgang gesendet. Es gibt keine spätere Nachregelung.
 
 ### Rückmeldung / GT8-Vorrang
 
-Die ausgewählte native LCN-`Intensity` ist die einzige externe Istquelle:
+Die manuell ausgewählte native LCN-`Intensity` bleibt die externe Istquelle. Eingehende LCN-Werte werden abhängig von der gewählten Dimmart in den Visualisierungswert umgerechnet.
 
-- `0 %` → AUS
-- `> 0 %` → EIN
-- Wert `0..100 %` → Helligkeit
-
-Das Modul reagiert nur auf **echte Wertänderungen** der Rückmeldevariable. Reine Wiederholungs-/Refresh-Meldungen mit unverändertem Wert werden ignoriert. Dadurch kann ein unveränderter alter 0-Wert nicht einige Sekunden nach einer Bedienung die Symcon-Anzeige zurücksetzen.
-
-Wenn der GT8 bzw. eine andere LCN-Logik den Ausgang verändert und die native LCN-Intensity dadurch einen neuen Wert bekommt, übernimmt das Modul diesen Wert sofort. Dieser Rückmeldewert hat damit Vorrang vor dem zuvor in Symcon gesetzten Wert.
-
-Der Diagnoseknopf **„LCN-Ausgangsstatus jetzt abfragen“** führt nur auf ausdrücklichen Benutzerwunsch `LCN_RequestStatus()` aus. Es gibt kein periodisches Polling.
-
-### Native Visualisierung
-
-`LCN Licht` verwendet die normale IP-Symcon-Visualisierung. Sichtbare Variablen:
-
-- **nicht dimmbar:** `Status`
-- **dimmbar, Regler zugeklappt:** `Status` + `Dimmen`
-- **dimmbar, Regler eingeblendet:** `Status` + `Dimmen` + `Helligkeit`
+Eine echte Änderung durch GT8 oder eine andere LCN-Funktion wird damit weiterhin von Symcon übernommen. Unveränderte Wiederholungsmeldungen werden ignoriert.
 
 ## 2. LCN Lichtgruppe (`LCNLightGroup`)
 
-Mehrere `LCNLight`-Instanzen können zu einer Gruppe zusammengefasst werden.
+Mehrere `LCNLight`-Instanzen können zusammengefasst werden.
 
-- `EIN`: nur als AUS bekannte Leuchten erhalten ihren normalen KURZ-/Memory-Befehl
-- `AUS`: nur als EIN bekannte Leuchten erhalten ihren normalen KURZ-/Memory-Befehl
-- unbekannter Zustand wird nicht blind getoggelt
-- zwischen tatsächlich erforderlichen Telegrammen liegen 50 ms
+- `EIN`: nur als AUS bekannte Leuchten erhalten den normalen KURZ-/Memory-Befehl
+- `AUS`: nur als EIN bekannte Leuchten erhalten den normalen KURZ-/Memory-Befehl
+- unbekannte Zustände werden nicht blind getoggelt
+- 50 ms Abstand zwischen tatsächlich notwendigen Telegrammen
 - kein 100-%-Panikwert
 
-Damit bleiben die in LCN gespeicherten Memory-Dimmwerte erhalten.
+Die neue Dimmkennlinie verändert die Gruppenlogik nicht.
 
 ## 3. LCN Befehl (`LCNCommand`)
 
-Für bereits in LCN-Pro vorhandene Zentralfunktionen wie **Zentral AUS**:
+Für bereits in LCN-Pro vorhandene Zentralfunktionen, z. B. **Zentral AUS**:
 
 - Sendemodul
 - Tastentabelle
 - Taste
 
-Kein Ausgang und keine Rückmeldevariable erforderlich. Die Instanz sendet nur den virtuellen Kurzbefehl.
+Kein Ausgang und keine Rückmeldung erforderlich.
 
-## Empfohlener Test nach Update auf 0.4.0
+## Update von 0.4.0
 
-Für `M31 / A3 / Ausgang 1`:
+Bibliotheks-GUID, Modul-GUIDs und Prefixe sind unverändert. Vorhandene Instanzen bleiben erhalten.
 
-1. Bibliothek aktualisieren.
-2. vorhandene `LCN Licht`-Instanz öffnen.
-3. `M31`, `A`, `3`, `Ausgang 1`, `Dimmbar` prüfen.
-4. Unter **Rückmeldung** ausdrücklich die native Variable `Intensität / Intensity` von Ausgang 1 auswählen.
-5. **Übernehmen**.
-6. Licht über `Status` einschalten und mindestens 10 Sekunden beobachten. Die Anzeige muss EIN bleiben.
-7. `Dimmen` einschalten und z. B. 30 % einstellen. Der Regler muss bei 30 % bleiben.
-8. Danach den GT8 bedienen. Ändert sich die native LCN-Intensity, muss Symcon dieser Änderung folgen.
-9. Falls der GT8 in Symcon nicht nachgeführt wird, direkt die ausgewählte native `Intensity`-Variable beobachten. Wenn diese sich beim GT8 nicht ändert, liegt die fehlende Rückmeldung außerhalb des LCN-Light-Control-Moduls; dann muss die native LCN-Rückmeldung bzw. PCHK-Anbindung geprüft werden.
+Bei bestehenden 0.4.x-Instanzen wird als neue Dimmart standardmäßig **230 V LED-Spot direkt am LCN-Ausgang** gesetzt. Das entspricht der bisher getesteten Wohnzimmer-Konfiguration. Räume mit AO1R müssen anschließend einmal auf **LED-Panel / Controller über LCN-AO1R** umgestellt werden.
 
-## Regressionstests
+Der komplette Inhalt dieses Ordners kann wieder den Inhalt des lokalen GitHub-Repository-Ordners ersetzen. Den `.git`-Ordner von GitHub Desktop nicht löschen.
 
-Unter `tests/` werden u. a. geprüft:
+## Empfohlener Test nach dem Update
 
-- TS-Codierung A3 → `K---00100000`
-- native Symcon-Visualisierung
-- keine automatische globale Rückmeldesuche
-- nur explizite native `LCN Unit / Intensity` als Rückmeldung zulässig
-- Statusaktion schreibt den lokalen Wert sofort stabil
-- Dimmaktion schreibt den lokalen Wert sofort stabil
-- unveränderte VM_UPDATE-Wiederholungen werden ignoriert
-- echte externe Intensity-Änderungen überschreiben den lokalen Wert
-- Dimmen 33 % → exakt `A1` / `DI033000`
-- kein `LCN_SetIntensity()`
-- kein `RequestAction()` auf der nativen LCN-Ausgangsvariable
-- `LCN_RequestStatus()` nur bei manueller Diagnose
-- Gruppenbefehle nur über Memory-Kurzbefehl, niemals 100 %
+### Wohnzimmer / 230-V-Spots
+
+1. Instanz öffnen.
+2. `Dimmbar = Ja` prüfen.
+3. `Leuchtmittel / Dimmart = 230 V LED-Spot direkt am LCN-Ausgang` wählen.
+4. Rückmeldevariable `Intensity / Intensität` kontrollieren.
+5. Übernehmen.
+6. Dimmer auf 0 % stellen: LCN erhält 30 %, Lampe bleibt auf kleinster nutzbarer Helligkeit EIN.
+7. Dimmer auf 50 % stellen: LCN erhält 65 %.
+8. Dimmer auf 100 % stellen: LCN erhält 100 %.
+9. AUS weiterhin über `Status` testen.
+10. GT8 dimmen und kontrollieren, dass der zurückgemeldete LCN-Wert korrekt auf 0–100 % zurückgerechnet wird.
+
+### Raum mit AO1R
+
+1. `Leuchtmittel / Dimmart = LED-Panel / Controller über LCN-AO1R` wählen.
+2. 0 %, 50 % und 100 % testen.
+3. Die Werte müssen 1:1 an LCN gesendet und 1:1 zurückgemeldet werden.
+
+## Regressionstests 0.5.0
+
+Geprüft werden unter anderem:
+
+- PHP-Syntax und JSON-Struktur
 - unveränderte GUIDs und Prefixe
+- TS-Codierung A3 → `K---00100000`
+- 230-V-Spot: Visu 0 % → LCN 30 %
+- 230-V-Spot: Visu 50 % → LCN 65 %
+- 230-V-Spot: Visu 100 % → LCN 100 %
+- 230-V-Spot: LCN 65 % → Visu 50 %
+- AO1R: lineare 0–100-%-Übertragung
+- Statusverhalten bei Spot-Mindesthelligkeit
+- keine Änderung an Lichtgruppen- oder Zentralbefehlslogik
+- keine Verwendung von `LCN_SetIntensity()` oder nativer `RequestAction()` für das Dimmen

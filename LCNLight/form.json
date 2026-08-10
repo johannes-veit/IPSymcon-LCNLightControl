@@ -18,10 +18,22 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {"caption": "A", "value": "A"},
-                {"caption": "B", "value": "B"},
-                {"caption": "C", "value": "C"},
-                {"caption": "D", "value": "D"}
+                {
+                  "caption": "A",
+                  "value": "A"
+                },
+                {
+                  "caption": "B",
+                  "value": "B"
+                },
+                {
+                  "caption": "C",
+                  "value": "C"
+                },
+                {
+                  "caption": "D",
+                  "value": "D"
+                }
               ]
             },
             {
@@ -44,6 +56,21 @@
           "type": "CheckBox",
           "name": "Dimmable",
           "caption": "Leuchte ist dimmbar"
+        },
+        {
+          "type": "Select",
+          "name": "LightType",
+          "caption": "Leuchtmittel / Dimmart (nur bei dimmbar)",
+          "options": [
+            {
+              "caption": "230 V LED-Spot direkt am LCN-Ausgang – Visu 0–100 % = LCN 30–100 %",
+              "value": 0
+            },
+            {
+              "caption": "LED-Panel / Controller über LCN-AO1R (0–10 V) – linear 0–100 %",
+              "value": 1
+            }
+          ]
         }
       ]
     },
@@ -69,7 +96,7 @@
     },
     {
       "type": "Label",
-      "caption": "EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Der Dimmer sendet einmalig 0–100 % per PCK. Nach erfolgreichem Befehl aktualisiert das Modul seine eigene Visualisierung sofort. Jede echte Änderung der gewählten LCN-Intensity-Rückmeldung überschreibt diesen Wert wieder; damit bleibt die Bedienung am GT8 maßgeblich."
+      "caption": "EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Beim 230-V-LED-Spot wird nur der nutzbare Dimm-Bereich 30–100 % verwendet und in der Visualisierung auf 0–100 % skaliert; 0 % am Regler ist dort die kleinste Leuchtstufe, AUS erfolgt über Status. Beim LED-Panel/AO1R wird 0–100 % linear an LCN gesendet. Die LCN-Intensity-Rückmeldung wird passend zur gewählten Dimmart zurückgerechnet."
     }
   ],
   "actions": [
@@ -90,9 +117,25 @@
     }
   ],
   "status": [
-    {"code": 102, "icon": "active", "caption": "Aktiv"},
-    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
-    {"code": 201, "icon": "error", "caption": "LCN-Intensity-Rückmeldung noch nicht ausgewählt"},
-    {"code": 202, "icon": "error", "caption": "Ausgewählte Rückmeldung ist keine native LCN-Intensity-Variable"}
+    {
+      "code": 102,
+      "icon": "active",
+      "caption": "Aktiv"
+    },
+    {
+      "code": 104,
+      "icon": "inactive",
+      "caption": "LCN-Modul noch nicht zugeordnet"
+    },
+    {
+      "code": 201,
+      "icon": "error",
+      "caption": "LCN-Intensity-Rückmeldung noch nicht ausgewählt"
+    },
+    {
+      "code": 202,
+      "icon": "error",
+      "caption": "Ausgewählte Rückmeldung ist keine native LCN-Intensity-Variable"
+    }
   ]
 }
