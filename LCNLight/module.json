@@ -1,0 +1,12 @@
+{
+  "id": "{331B7F25-09CF-4611-9300-EADA0BB9AFF3}",
+  "name": "LCNLight",
+  "type": 3,
+  "vendor": "LCN",
+  "aliases": ["LCN Licht"],
+  "url": "",
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "LCL"
+}

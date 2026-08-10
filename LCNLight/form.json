@@ -1,0 +1,86 @@
+{
+  "elements": [
+    {
+      "type": "ExpansionPanel",
+      "caption": "LCN-Zuordnung",
+      "expanded": true,
+      "items": [
+        {
+          "type": "SelectInstance",
+          "name": "SendModule",
+          "caption": "LCN-Sendemodul (Splitter, z. B. M31)"
+        },
+        {
+          "type": "RowLayout",
+          "items": [
+            {
+              "type": "Select",
+              "name": "Table",
+              "caption": "Tastentabelle",
+              "options": [
+                {"caption": "A", "value": "A"},
+                {"caption": "B", "value": "B"},
+                {"caption": "C", "value": "C"},
+                {"caption": "D", "value": "D"}
+              ]
+            },
+            {
+              "type": "NumberSpinner",
+              "name": "Key",
+              "caption": "Taste",
+              "minimum": 1,
+              "maximum": 8
+            }
+          ]
+        },
+        {
+          "type": "SelectInstance",
+          "name": "OutputInstance",
+          "caption": "LCN-Ausgang (Geräte-Instanz für 0–100 %)"
+        },
+        {
+          "type": "CheckBox",
+          "name": "Dimmable",
+          "caption": "Leuchte ist dimmbar (optional Dimmer in der Visualisierung)"
+        }
+      ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Rückmeldung / Erweitert",
+      "expanded": false,
+      "items": [
+        {
+          "type": "Label",
+          "caption": "Normalerweise wird die Status-/Intensitätsvariable automatisch unter der gewählten LCN-Ausgangsinstanz erkannt. Nur bei falscher Erkennung hier manuell auswählen."
+        },
+        {
+          "type": "SelectVariable",
+          "name": "FeedbackVariable",
+          "caption": "LCN-Rückmeldevariable (optional)"
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "caption": "Keine Rampeneinstellung in Symcon: EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Lang-/Los- und Memory-/Rampenlogik bleiben in LCN-Pro. Der optionale 0–100-%-Slider setzt nur einmalig den gewünschten Ausgangswert."
+    }
+  ],
+  "actions": [
+    {
+      "type": "Button",
+      "caption": "Test: LCN-Kurzbefehl senden (schaltet die Leuchte)",
+      "onClick": "LCL_Toggle($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Rückmeldung neu einlesen",
+      "onClick": "LCL_Refresh($id);"
+    }
+  ],
+  "status": [
+    {"code": 102, "icon": "active", "caption": "Aktiv"},
+    {"code": 104, "icon": "inactive", "caption": "Noch nicht vollständig konfiguriert"},
+    {"code": 201, "icon": "error", "caption": "Keine LCN-Rückmeldevariable gefunden"}
+  ]
+}

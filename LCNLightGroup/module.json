@@ -1,0 +1,12 @@
+{
+  "id": "{496D7C2B-32AD-42B8-B1BF-51CD220F8665}",
+  "name": "LCNLightGroup",
+  "type": 3,
+  "vendor": "LCN",
+  "aliases": ["LCN Lichtgruppe"],
+  "url": "",
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "LCLG"
+}

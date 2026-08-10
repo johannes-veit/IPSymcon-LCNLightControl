@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="/icons.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; width: 100%; height: 100%; font-family: inherit; color: inherit; background: transparent; }
+        button, input { font: inherit; color: inherit; }
+        .tile { width: 100%; min-height: 100%; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+        .main { border: 0; background: transparent; padding: 0; display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; text-align: left; cursor: pointer; }
+        .main:disabled { cursor: default; opacity: .55; }
+        .bulb { width: 52px; height: 52px; display: grid; place-items: center; font-size: 34px; opacity: .32; transition: opacity .15s ease, transform .15s ease; }
+        .bulb.on { opacity: 1; transform: scale(1.03); }
+        .texts { min-width: 0; }
+        .name { font-size: 1.05rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .status { margin-top: 3px; font-size: .88rem; opacity: .72; }
+        .percent { font-size: 1.05rem; font-variant-numeric: tabular-nums; opacity: .86; min-width: 46px; text-align: right; }
+        .dim-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 3px; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+        .dim-label { font-size: .9rem; opacity: .82; }
+        .switch { position: relative; width: 38px; height: 22px; display: inline-block; flex: 0 0 auto; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .track { position: absolute; inset: 0; border: 1px solid currentColor; border-radius: 999px; opacity: .55; cursor: pointer; }
+        .track::after { content: ''; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px; border-radius: 50%; background: currentColor; transition: transform .15s ease; }
+        .switch input:checked + .track::after { transform: translateX(16px); }
+        .dimmer { display: none; gap: 8px; align-items: center; }
+        .dimmer.visible { display: grid; grid-template-columns: 34px 1fr 42px; }
+        .dimmer input[type="range"] { width: 100%; min-width: 0; }
+        .edge { font-size: .76rem; opacity: .6; }
+        .level-out { font-size: .88rem; font-variant-numeric: tabular-nums; text-align: right; }
+        .unknown { font-size: .82rem; opacity: .65; }
+    </style>
+</head>
+<body>
+<div class="tile">
+    <button id="main" class="main" type="button" aria-label="Licht ein oder aus">
+        <span id="bulb" class="bulb"><i class="fa-light fa-lightbulb"></i></span>
+        <span class="texts">
+            <span id="name" class="name"></span>
+            <span id="status" class="status"></span>
+        </span>
+        <span id="percent" class="percent"></span>
+    </button>
+
+    <div id="dimHead" class="dim-head" hidden>
+        <span class="dim-label">Dimmen</span>
+        <label class="switch" title="Dimmer ein-/ausblenden">
+            <input id="showDimmer" type="checkbox">
+            <span class="track"></span>
+        </label>
+    </div>
+
+    <div id="dimmer" class="dimmer">
+        <span class="edge">0 %</span>
+        <input id="slider" type="range" min="0" max="100" step="1" value="0" aria-label="Helligkeit 0 bis 100 Prozent">
+        <span id="levelOut" class="level-out">0 %</span>
+    </div>
+
+    <div id="unknown" class="unknown" hidden>Keine gültige LCN-Rückmeldung.</div>
+</div>
+
+<script>
+    let state = %%INITIAL_DATA%%;
+    let busy = false;
+
+    const elMain = document.getElementById('main');
+    const elBulb = document.getElementById('bulb');
+    const elName = document.getElementById('name');
+    const elStatus = document.getElementById('status');
+    const elPercent = document.getElementById('percent');
+    const elDimHead = document.getElementById('dimHead');
+    const elShowDimmer = document.getElementById('showDimmer');
+    const elDimmer = document.getElementById('dimmer');
+    const elSlider = document.getElementById('slider');
+    const elLevelOut = document.getElementById('levelOut');
+    const elUnknown = document.getElementById('unknown');
+
+    function render(next) {
+        state = Object.assign({}, state, next || {});
+        const level = Number.isFinite(Number(state.level)) ? Math.max(0, Math.min(100, Number(state.level))) : 0;
+        const on = Boolean(state.on);
+        const feedback = Boolean(state.feedback);
+        const dimmable = Boolean(state.dimmable);
+
+        elName.textContent = state.name || 'LCN Licht';
+        elBulb.classList.toggle('on', on && feedback);
+        elStatus.textContent = feedback ? (on ? 'EIN' : 'AUS') : 'Status unbekannt';
+        elPercent.textContent = dimmable && feedback ? `${Math.round(level)} %` : '';
+        elDimHead.hidden = !dimmable;
+        elUnknown.hidden = feedback;
+        elMain.disabled = !Boolean(state.configured);
+
+        elSlider.value = String(Math.round(level));
+        elLevelOut.textContent = `${Math.round(level)} %`;
+
+        if (!dimmable) {
+            elShowDimmer.checked = false;
+            elDimmer.classList.remove('visible');
+        }
+    }
+
+    elMain.addEventListener('click', () => {
+        if (busy || !state.configured) return;
+        busy = true;
+        requestAction('Toggle', true);
+        window.setTimeout(() => { busy = false; }, 300);
+    });
+
+    elShowDimmer.addEventListener('change', () => {
+        elDimmer.classList.toggle('visible', elShowDimmer.checked);
+    });
+
+    elSlider.addEventListener('input', () => {
+        elLevelOut.textContent = `${elSlider.value} %`;
+    });
+
+    elSlider.addEventListener('change', () => {
+        requestAction('SetLevel', Number(elSlider.value));
+    });
+
+    function handleMessage(message) {
+        try {
+            render(typeof message === 'string' ? JSON.parse(message) : message);
+        } catch (e) {
+            // Ungültige Nachricht ignorieren; letzte sichere Anzeige bleibt bestehen.
+        }
+    }
+
+    render(state);
+</script>
+</body>
+</html>

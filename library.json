@@ -1,0 +1,47 @@
+{
+  "id": "{4C3F8EB5-8C6C-4345-87A9-957B5DB3C07C}",
+  "title": "LCN Light Control",
+  "author": "Johannes Veit",
+  "name": "LCNLightControl",
+  "version": "0.1.0",
+  "build": 0,
+  "date": 0,
+  "compatibility": {
+    "version": 9
+  },
+  "modules": [
+    {
+      "id": "{331B7F25-09CF-4611-9300-EADA0BB9AFF3}",
+      "name": "LCNLight",
+      "type": 3,
+      "vendor": "LCN",
+      "aliases": ["LCN Licht"],
+      "parentRequirements": [],
+      "childRequirements": [],
+      "implemented": [],
+      "directory": ""
+    },
+    {
+      "id": "{496D7C2B-32AD-42B8-B1BF-51CD220F8665}",
+      "name": "LCNLightGroup",
+      "type": 3,
+      "vendor": "LCN",
+      "aliases": ["LCN Lichtgruppe"],
+      "parentRequirements": [],
+      "childRequirements": [],
+      "implemented": [],
+      "directory": ""
+    },
+    {
+      "id": "{2A715971-485C-48A6-B081-1F56F64F54EE}",
+      "name": "LCNCommand",
+      "type": 3,
+      "vendor": "LCN",
+      "aliases": ["LCN Befehl"],
+      "parentRequirements": [],
+      "childRequirements": [],
+      "implemented": [],
+      "directory": ""
+    }
+  ]
+}

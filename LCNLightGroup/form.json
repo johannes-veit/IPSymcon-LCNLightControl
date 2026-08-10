@@ -1,0 +1,52 @@
+{
+  "elements": [
+    {
+      "type": "Label",
+      "caption": "Hier werden bereits konfigurierte 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe setzt keine Dimmwerte. EIN/AUS wird über den normalen LCN-Memory-Kurzbefehl der jeweiligen Leuchte ausgeführt."
+    },
+    {
+      "type": "List",
+      "name": "Members",
+      "caption": "Lichter der Gruppe",
+      "rowCount": 8,
+      "add": true,
+      "delete": true,
+      "columns": [
+        {
+          "caption": "LCN Licht-Instanz",
+          "name": "InstanceID",
+          "width": "auto",
+          "add": 0,
+          "edit": {
+            "type": "SelectInstance"
+          }
+        }
+      ]
+    },
+    {
+      "type": "Label",
+      "caption": "Bus-Entzerrung: Zwischen tatsächlich notwendigen Einzelbefehlen liegen intern 50 ms. Bereits im gewünschten Zustand befindliche Leuchten erhalten keinen Befehl."
+    }
+  ],
+  "actions": [
+    {
+      "type": "Button",
+      "caption": "Test: Gruppe EIN",
+      "onClick": "LCLG_SetPower($id, true);"
+    },
+    {
+      "type": "Button",
+      "caption": "Test: Gruppe AUS",
+      "onClick": "LCLG_SetPower($id, false);"
+    },
+    {
+      "type": "Button",
+      "caption": "Status neu einlesen",
+      "onClick": "LCLG_Refresh($id);"
+    }
+  ],
+  "status": [
+    {"code": 102, "icon": "active", "caption": "Aktiv"},
+    {"code": 104, "icon": "inactive", "caption": "Keine Lichter ausgewählt"}
+  ]
+}

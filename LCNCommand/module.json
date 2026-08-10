@@ -1,0 +1,12 @@
+{
+  "id": "{2A715971-485C-48A6-B081-1F56F64F54EE}",
+  "name": "LCNCommand",
+  "type": 3,
+  "vendor": "LCN",
+  "aliases": ["LCN Befehl"],
+  "url": "",
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "LCLC"
+}
