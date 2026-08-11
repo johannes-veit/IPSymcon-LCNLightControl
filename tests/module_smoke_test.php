@@ -42,7 +42,7 @@ class IPSModuleStrict
     protected function WriteAttributeInteger(string $n, int $v): void { $this->attributes[$n] = $v; }
     protected function WriteAttributeString(string $n, string $v): void { $this->attributes[$n] = $v; }
     protected function WriteAttributeBoolean(string $n, bool $v): void { $this->attributes[$n] = $v; }
-    protected function MaintainVariable(string $ident, string $name, int $type, string $profile, int $pos, bool $keep): bool {
+    protected function MaintainVariable(string $ident, string $name, int $type, mixed $profile, int $pos, bool $keep): bool {
         if ($keep) {
             $created = !isset($this->idents[$ident]);
             $this->makeVar($ident, $name, $type, $type === 0 ? false : 0, $profile);
@@ -55,7 +55,7 @@ class IPSModuleStrict
         }
         return false;
     }
-    private function makeVar(string $ident, string $name, int $type, mixed $default, string $profile): void {
+    private function makeVar(string $ident, string $name, int $type, mixed $default, mixed $profile): void {
         if (isset($this->idents[$ident])) return;
         $id = ++$GLOBALS['SIM']['nextVar'];
         $this->idents[$ident] = $id;
@@ -147,7 +147,10 @@ $light->SetTestProperty('LightType', 1); // AO1R: linear 0..100 %
 $light->SetTestProperty('FeedbackVariable', 301);
 $light->ApplyChanges();
 
-assertTrue(($GLOBALS['SIM']['instances'][1000]['visualizationType'] ?? -1) === 0, 'LCNLight muss native Symcon-Visualisierung verwenden');
+assertTrue(($GLOBALS['SIM']['instances'][1000]['visualizationType'] ?? -1) === 1, 'LCNLight muss HTML-SDK als individuelle Kacheldarstellung verwenden');
+$tile = $light->GetVisualizationTile();
+assertTrue(str_contains($tile, 'id="full100"'), 'Visualisierung muss den 100%-Button enthalten');
+assertTrue(str_contains($tile, "requestAction('Brightness', 100)"), '100%-Button muss Brightness=100 auslösen');
 assertTrue(($GLOBALS['SIM']['instances'][1000]['status'] ?? 0) === 102, 'Manuelle native Intensity muss als gültige Rückmeldung akzeptiert werden');
 assertTrue($light->GetFeedbackVariableID() === 301, 'Exakt manuell gewählte Intensity muss verwendet werden');
 assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Intensity=55 muss EIN ergeben');

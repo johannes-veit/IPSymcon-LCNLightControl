@@ -1,27 +1,17 @@
 # Changelog
 
-## 0.5.0
-
-- Auswahl **Leuchtmittel / Dimmart** für dimmbare Leuchten ergänzt
-- **230-V LED-Spot direkt am LCN-Ausgang:** nutzbarer LCN-Bereich 30–100 % wird auf 0–100 % in der Symcon-Visu skaliert
-- beim 230-V-Spot bedeutet Regler 0 % = LCN 30 % (kleinste nutzbare Leuchtstufe); AUS bleibt ausschließlich der Status-/Memory-Kurzbefehl
-- **LED-Panel / Controller über LCN-AO1R:** lineare 0–100-%-Übertragung ohne Skalierung
-- Rückmeldung `Intensity` wird abhängig von der gewählten Dimmart in den Visualisierungswert zurückgerechnet
-- bestehende 0.4.x-Instanzen migrieren standardmäßig auf 230-V-LED-Spot, damit das getestete Wohnzimmer-Verhalten erhalten bleibt
-- keine Änderung an Gruppen-, Zentral-, Memory- oder GT8-Logik
+## 0.5.5
+- runde Lichtdarstellung wiederhergestellt
+- Runddimmer für Maus und Touch
+- 100-%-Button rechts neben dem Rundregler
+- vereinfachtes JavaScript für robuste HTML-SDK-Ausführung
 
 
-## 0.4.0
-
-- automatische LCN-Rückmeldeerkennung entfernt
-- native `Intensity/Intensität` muss eindeutig manuell gewählt werden
-- zweite `Status`-Rückmeldung vollständig aus der Lichtlogik entfernt
-- Status- und Dimm-Aktionen aktualisieren die eigenen Symcon-Variablen nach erfolgreichem Sendebefehl sofort
-- echte externe LCN-Intensity-Änderungen bleiben maßgeblich und überschreiben den lokalen Zustand
-- VM_UPDATE-Wiederholungen ohne echte Wertänderung werden ignoriert
-- Validierung verhindert Auswahl einer falschen bzw. eigenen Modulvariable als Rückmeldung
-- keine Timer, kein periodisches Polling, keine Sollwertnachführung
-
-## 0.3.2
-
-- automatische Suche der LCN-Unit über ConnectionID ergänzt (in 0.4.0 wieder entfernt, da nicht zuverlässig genug)
+## 0.5.4
+- runde Symcon-nahe Lichtdarstellung wiederhergestellt
+- großer Powerbutton mittig
+- umlaufender runder Dimmbogen
+- Leuchtkranz abhängig von EIN/AUS und Helligkeit
+- 100-%-Button rechts neben dem Dimmbogen
+- responsives Desktop-/Smartphone-Layout
+- keine Änderung an der funktionierenden LCN-Steuerlogik
