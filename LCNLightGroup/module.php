@@ -377,7 +377,10 @@ class LCNLightGroup extends IPSModuleStrict
             'state' => $this->GetGroupState(),
             'nextCommandOn' => $this->ReadAttributeBoolean('NextCommandOn'),
             'members' => $members,
-            'canControl' => count($members) > 0
+            'canControl' => count($members) > 0,
+            // Reine Darstellungskennzeichnung: Enthält der Instanzname "panik",
+            // wird nur der große Gruppen-Powerbutton rot dargestellt.
+            'isPanic' => stripos(IPS_GetName($this->InstanceID), 'panik') !== false
         ];
     }
 

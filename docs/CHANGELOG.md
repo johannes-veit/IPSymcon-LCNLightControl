@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.10
+- Panikgruppen automatisch am Instanznamen erkannt
+- Gedämpft roter Gruppen-Powerbutton bei Namen mit `panik`
+- Normale Gruppen unverändert türkis/grün
+
 ## 0.5.9
 - Gruppenmitglieder ohne Scrollfenster, Kachel wächst nach unten
 - Voller Lichtkranz bei eingeschalteten, nicht dimmbaren Einzellichtern

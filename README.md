@@ -1,9 +1,7 @@
-# IPSymcon LCN Light Control 0.5.9
+# IPSymcon LCN Light Control 0.5.10
 
-## Änderungen gegenüber 0.5.8
+Änderung gegenüber 0.5.9:
 
-- Lichtgruppe: Mitgliederliste ohne internes Scrollfenster.
-- Die Gruppen-Kachel kann mit der Mitgliederliste nach unten wachsen; der obere Power-Bereich bleibt positionsgleich zu Einzellichtern.
-- Desktop: Mitglieder kompakt in zwei Spalten, Smartphone: eine Spalte.
-- Nicht dimmbare Einzellichter: bei EIN immer voller Lichtkranz entsprechend 100 % eines dimmbaren Lichts.
-- LCN-Steuer-, Rückmelde-, Dimm-, Gruppen- und Zentralbefehlslogik unverändert.
+- Lichtgruppen, deren Instanzname `panik` enthält (Groß-/Kleinschreibung egal), erhalten einen gedämpft roten Powerbutton.
+- Alle anderen Lichtgruppen behalten den bisherigen grünen/türkisen Powerbutton.
+- Nur die Farbe des Gruppen-Powerbuttons ändert sich; Schaltlogik, Lichtkranz, Mitgliederstatus und Einzellichter bleiben unverändert.

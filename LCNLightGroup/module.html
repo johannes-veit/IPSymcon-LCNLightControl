@@ -80,6 +80,11 @@
             pointer-events: none;
             transition: opacity .15s linear;
         }
+        /* Standard-Gruppen bleiben im bisherigen Symcon-Türkis. Panikgruppen
+         * erhalten nur am Hauptknopf ein bewusst gedämpftes Rot ähnlicher
+         * Sättigung/Helligkeit; Statuspunkte und Lichtkranz bleiben unverändert. */
+        .root.panic .power { background: #c45b63; }
+
         .power {
             position: absolute;
             left: 50%;
@@ -269,7 +274,9 @@
         var groupState = Number(state.state);
         var canControl = !!state.canControl;
         var nextOn = !!state.nextCommandOn;
+        var isPanic = !!state.isPanic;
 
+        document.getElementById('root').classList.toggle('panic', isPanic);
         powerButton.disabled = !canControl;
         powerButton.setAttribute('aria-pressed', groupState === 1 ? 'true' : 'false');
         powerButton.title = nextOn ? 'Alle Lichter EIN' : 'Alle Lichter AUS';
