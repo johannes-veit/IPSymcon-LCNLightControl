@@ -18,6 +18,7 @@
         }
         button { font: inherit; color: inherit; }
         .root {
+            position: relative;
             width: 100%;
             height: 100%;
             min-height: 280px;
@@ -134,6 +135,71 @@
         }
         .button100:active { transform: scale(.97); }
         .button100:disabled { opacity: .35; cursor: default; }
+
+        /* Dimmen-Wahlschalter: bei dimmbaren Leuchten immer unten rechts sichtbar. */
+        .dimmer-toggle {
+            position: absolute;
+            right: 14px;
+            bottom: 12px;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            font-size: 15px;
+            line-height: 1;
+            user-select: none;
+        }
+        .dimmer-toggle[hidden] { display: none !important; }
+        .dimmer-toggle-label { opacity: .82; }
+        .toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 42px;
+            height: 24px;
+            cursor: pointer;
+        }
+        .toggle-switch input {
+            position: absolute;
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        .toggle-track {
+            position: absolute;
+            inset: 2px 0;
+            border-radius: 999px;
+            background: rgba(127,127,127,.30);
+            transition: background .14s ease;
+        }
+        .toggle-knob {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(110,130,140,.92);
+            box-shadow: 0 1px 3px rgba(0,0,0,.22);
+            transition: transform .14s ease, background .14s ease;
+        }
+        .toggle-switch input:checked ~ .toggle-track {
+            background: rgba(0,199,176,.32);
+        }
+        .toggle-switch input:checked ~ .toggle-knob {
+            transform: translateX(18px);
+            background: #00c7b0;
+        }
+        .toggle-switch input:disabled ~ .toggle-track,
+        .toggle-switch input:disabled ~ .toggle-knob { opacity: .40; }
+
+        /* Dimmer AUS: dieselbe große Ansicht, aber ohne alle Dimm-Bedienelemente. */
+        .dimmer-off .arc-track,
+        .dimmer-off .arc-value,
+        .dimmer-off .arc-hit,
+        .dimmer-off .knob,
+        .dimmer-off .percent,
+        .dimmer-off .button100 { display: none; }
+
         .not-dimmable .arc-track,
         .not-dimmable .arc-value,
         .not-dimmable .arc-hit,
@@ -151,6 +217,7 @@
             .power i { font-size: 44px; }
             .percent { font-size: 39px; bottom: 2%; }
             .button100 { min-width: 66px; height: 44px; padding: 0 7px; border-radius: 10px; font-size: 14px; }
+            .dimmer-toggle { right: 9px; bottom: 8px; font-size: 14px; gap: 7px; }
         }
         @media (max-width: 390px) {
             .layout { gap: 2px; }
@@ -180,6 +247,15 @@
         </div>
         <button id="full100" class="button100" type="button" title="Helligkeit auf 100 Prozent setzen">100 %</button>
     </div>
+
+    <div id="dimmerToggle" class="dimmer-toggle" hidden>
+        <span class="dimmer-toggle-label">Dimmen</span>
+        <label class="toggle-switch" title="Dimmbedienung ein- oder ausblenden">
+            <input id="dimmerSwitch" type="checkbox" aria-label="Dimmen ein- oder ausschalten">
+            <span class="toggle-track"></span>
+            <span class="toggle-knob"></span>
+        </label>
+    </div>
 </div>
 <script>
 (function () {
@@ -193,6 +269,8 @@
     var powerButton = document.getElementById('powerButton');
     var percent = document.getElementById('percent');
     var button100 = document.getElementById('full100');
+    var dimmerToggle = document.getElementById('dimmerToggle');
+    var dimmerSwitch = document.getElementById('dimmerSwitch');
 
     var dragging = false;
     var dragValue = 0;
@@ -241,17 +319,23 @@
         }
         var on = !!state.status;
         var dimmable = !!state.dimmable;
+        var dimmerVisible = dimmable && !!state.dimmerVisible;
         var level = dragging ? dragValue : clamp(state.brightness);
         var canControl = !!state.canControl;
 
-        if (dimmable) {
-            root.className = 'root';
-        } else {
+        if (!dimmable) {
             root.className = 'root not-dimmable';
+        } else if (!dimmerVisible) {
+            root.className = 'root dimmer-off';
+        } else {
+            root.className = 'root';
         }
         powerButton.disabled = !canControl;
         button100.disabled = !canControl;
-        button100.style.display = dimmable ? '' : 'none';
+        button100.style.display = dimmerVisible ? '' : 'none';
+        dimmerToggle.hidden = !dimmable;
+        dimmerSwitch.checked = dimmerVisible;
+        dimmerSwitch.disabled = !canControl;
 
         var glow = 0;
         if (on) {
@@ -271,6 +355,14 @@
         if (event) { event.stopPropagation(); }
         if (!state.canControl) { return; }
         sendAction('Status', !state.status);
+    };
+
+    dimmerSwitch.onchange = function () {
+        if (!state.canControl || !state.dimmable) { return; }
+        var visible = !!dimmerSwitch.checked;
+        state.dimmerVisible = visible;
+        render({dimmerVisible: visible});
+        sendAction('DimmerVisible', visible);
     };
 
     button100.onclick = function () {
@@ -298,7 +390,7 @@
     }
 
     function begin(clientX, clientY) {
-        if (!state.canControl || !state.dimmable) { return false; }
+        if (!state.canControl || !state.dimmable || !state.dimmerVisible) { return false; }
         var v = valueFromClient(clientX, clientY);
         if (v === null) { return false; }
         dragging = true;

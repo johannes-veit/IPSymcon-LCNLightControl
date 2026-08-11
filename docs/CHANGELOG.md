@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+- Dimmen-Wahlschalter dauerhaft unten rechts bei dimmbaren Leuchten
+- Dimmer AUS: nur runder Power-Button und Lichtkranz
+- Dimmer EIN: Rundregler, Prozentanzeige und 100-%-Button sichtbar
+- Steuerlogik unverändert
+
+
 ## 0.5.5
 - runde Lichtdarstellung wiederhergestellt
 - Runddimmer für Maus und Touch
