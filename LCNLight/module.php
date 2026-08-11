@@ -48,7 +48,7 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterAttributeInteger('LastFeedbackTimestamp', 0);
 
         $this->EnsureVariables();
-        $this->SetVisualizationType(1);
+        $this->SetVisualizationType(0);
     }
 
     public function Migrate(string $JSONData): string
@@ -127,7 +127,7 @@ class LCNLight extends IPSModuleStrict
     {
         parent::ApplyChanges();
 
-        $this->SetVisualizationType(1);
+        $this->SetVisualizationType(0);
         $this->EnsureVariables();
         $this->DetachFeedbackMessages();
         $this->ResetReferences();
@@ -214,7 +214,6 @@ class LCNLight extends IPSModuleStrict
                 $visible = (bool) $Value;
                 $this->SetValue('DimmerVisible', $visible);
                 $this->ApplyBrightnessVisibility($visible);
-                $this->PublishVisualizationState();
                 break;
 
             case 'Brightness':
@@ -438,29 +437,6 @@ class LCNLight extends IPSModuleStrict
         return $this->ReadPropertyBoolean('Dimmable');
     }
 
-    /**
-     * Native-looking Symcon HTML-SDK tile. The instance title is deliberately not
-     * rendered here because Symcon itself already shows it in the tile header.
-     * This avoids the duplicate/overlapping instance name seen in early versions.
-     */
-    public function GetVisualizationTile(): string
-    {
-        $html = @file_get_contents(__DIR__ . '/module.html');
-        if ($html === false) {
-            return '<div>LCN Licht: module.html konnte nicht geladen werden.</div>';
-        }
-
-        $initial = json_encode(
-            $this->BuildVisualizationState(),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
-        );
-        if ($initial === false) {
-            $initial = '{}';
-        }
-
-        return str_replace('%%INITIAL_DATA%%', $initial, $html);
-    }
-
     public function GetResolvedOutputInstanceID(): int
     {
         $id = $this->GetFeedbackVariableID();
@@ -496,21 +472,7 @@ class LCNLight extends IPSModuleStrict
             $this->EnableAction('DimmerVisible');
             $visible = (bool) $this->GetValue('DimmerVisible');
 
-            // Eigene Slider-Darstellung ohne Usage=Intensität. Dadurch qualifiziert sich
-            // die Instanz nicht mehr automatisch für die native Sammeldarstellung "Licht".
-            // Diese würde zusätzliche Bedienelemente wie unseren 100-%-Button ausblenden.
-            // Der Wert und die Variablenaktion bleiben unverändert 0..100 %.
-            $brightnessPresentation = [
-                'PRESENTATION' => '{6B9CAEEC-5958-C223-30F7-BD36569FC57A}', // Slider
-                'MIN'          => 0,
-                'MAX'          => 100,
-                'STEP_SIZE'    => 1,
-                'USAGE_TYPE'   => 5, // Keine zusammengefasste Verwendung
-                'SUFFIX'       => ' %',
-                'PERCENTAGE'   => true,
-                'ICON'         => 'Intensity'
-            ];
-            $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, $brightnessPresentation, 30, true);
+            $createdBrightness = $this->MaintainVariable('Brightness', 'Helligkeit', 1, '~Intensity.100', 30, true);
             if ($createdBrightness) {
                 $this->SetValue('Brightness', 0);
             }
@@ -556,7 +518,6 @@ class LCNLight extends IPSModuleStrict
 
         $this->WriteAttributeBoolean('LastOn', $State);
         $this->WriteAttributeBoolean('FeedbackValid', true);
-        $this->PublishVisualizationState();
     }
 
     private function ApplyFeedbackLevel(int $Level, int $Timestamp): void
@@ -590,7 +551,6 @@ class LCNLight extends IPSModuleStrict
             ),
             0
         );
-        $this->PublishVisualizationState();
     }
 
     /**
@@ -614,7 +574,6 @@ class LCNLight extends IPSModuleStrict
         }
         $this->WriteAttributeBoolean('LastOn', $on);
         $this->WriteAttributeBoolean('FeedbackValid', true);
-        $this->PublishVisualizationState();
     }
 
     private function SendShortKey(): bool
@@ -871,45 +830,6 @@ class LCNLight extends IPSModuleStrict
             }
         } catch (Throwable $e) {
             $this->SendDebug('SetVariableIfChanged', $Ident . ': ' . $e->getMessage(), 0);
-        }
-    }
-
-    private function BuildVisualizationState(): array
-    {
-        $dimmable = $this->ReadPropertyBoolean('Dimmable');
-        $dimmerVisible = false;
-        $brightness = 0;
-
-        if ($dimmable) {
-            try {
-                $dimmerVisible = (bool) $this->GetValue('DimmerVisible');
-                $brightness = max(0, min(100, (int) $this->GetValue('Brightness')));
-            } catch (Throwable) {
-                $dimmerVisible = false;
-                $brightness = max(0, min(100, $this->ReadAttributeInteger('LastLevel')));
-            }
-        }
-
-        return [
-            'status'        => $this->GetLocalPowerState(),
-            'dimmable'      => $dimmable,
-            'dimmerVisible' => $dimmerVisible,
-            'brightness'    => $brightness,
-            'feedbackValid' => $this->ReadAttributeBoolean('FeedbackValid'),
-            'canControl'    => $this->ReadPropertyInteger('SendModule') > 0,
-            'lightType'     => $this->GetLightType()
-        ];
-    }
-
-    private function PublishVisualizationState(): void
-    {
-        $payload = json_encode($this->BuildVisualizationState(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if ($payload !== false) {
-            try {
-                $this->UpdateVisualizationValue($payload);
-            } catch (Throwable $e) {
-                $this->SendDebug('Visualisierung', 'UpdateVisualizationValue: ' . $e->getMessage(), 0);
-            }
         }
     }
 
