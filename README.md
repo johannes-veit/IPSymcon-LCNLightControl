@@ -1,4 +1,9 @@
-# IPSymcon LCNLightControl 0.5.6
+# IPSymcon LCNLightControl 0.5.7
+
+- Power-Button bleibt bei Dimmen EIN/AUS exakt an derselben Position.
+- Der Platz des 100-%-Buttons wird bei ausgeblendeter Dimmfunktion unsichtbar reserviert.
+- Einheitliches Raster auf Desktop und Smartphone; Kacheln untereinander fluchten.
+- Keine Änderung an LCN-, Rückmelde-, Dimmkennlinien-, Gruppen- oder Zentralbefehlslogik.
 
 ## Änderung gegenüber 0.5.5
 
