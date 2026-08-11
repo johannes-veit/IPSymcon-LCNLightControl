@@ -2,110 +2,300 @@
 <html lang="de">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
     <script src="/icons.js"></script>
     <style>
-        :root { color-scheme: light dark; }
         * { box-sizing: border-box; }
         html, body {
             margin: 0;
             width: 100%;
-            min-height: 100%;
+            height: 100%;
+            overflow: hidden;
             background: transparent;
             color: inherit;
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-            font-size: 14px;
-            line-height: 1.25;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+            -webkit-tap-highlight-color: transparent;
         }
         button { font: inherit; color: inherit; }
-        .tile { width: 100%; min-height: 100%; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
-        .head { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 10px; align-items: center; min-width: 0; }
-        .bulb { width: 38px; height: 38px; display: grid; place-items: center; font-size: 27px; opacity: .34; }
-        .bulb.on { opacity: 1; }
-        .bulb.mixed { opacity: .68; }
-        .texts { min-width: 0; }
-        .name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .status { margin-top: 2px; font-size: 12px; opacity: .68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: auto; }
-        .buttons button {
-            min-width: 0;
-            min-height: 34px;
-            border-radius: 6px;
-            border: 1px solid rgba(128,128,128,.38);
-            background: rgba(128,128,128,.08);
-            cursor: pointer;
+
+        /* Exakt dasselbe Grundraster und dieselbe Power-Position wie LCN Licht 0.5.7. */
+        .root {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            min-height: 280px;
+            padding: 8px 10px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
-        .buttons button:active { opacity: .7; }
-        .buttons button:disabled { opacity: .45; cursor: default; }
+        .layout {
+            width: 100%;
+            max-width: 650px;
+            height: 100%;
+            min-height: 250px;
+            display: grid;
+            grid-template-columns: minmax(0, 470px) 86px;
+            align-items: center;
+            justify-content: center;
+            column-gap: 14px;
+        }
+        .dial {
+            position: relative;
+            grid-column: 1;
+            justify-self: stretch;
+            width: 100%;
+            max-width: 470px;
+            height: min(100%, 430px);
+            min-height: 245px;
+        }
+
+        /* Zweite Spalte bleibt absichtlich reserviert wie beim Einzellicht mit 100%-Button. */
+        .reserved-right {
+            grid-column: 2;
+            width: 86px;
+            height: 50px;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .halo {
+            position: absolute;
+            left: 10%;
+            right: 10%;
+            top: 7%;
+            bottom: 9%;
+            border-radius: 50%;
+            background: radial-gradient(circle at 50% 48%, rgba(255,238,70,.95) 0%, rgba(255,238,70,.62) 34%, rgba(255,238,70,.22) 58%, rgba(255,238,70,0) 77%);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .15s linear;
+        }
+        .power {
+            position: absolute;
+            left: 50%;
+            top: 51%;
+            transform: translate(-50%, -50%);
+            width: 116px;
+            height: 116px;
+            border: 0;
+            border-radius: 58px;
+            background: #00c7b0;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 3;
+        }
+        .power:active { transform: translate(-50%, -50%) scale(.97); }
+        .power:disabled { opacity: .45; cursor: default; }
+        .power i { font-size: 54px; }
+
+        /* Kleine Mitgliederliste, ohne die Position des Power-Buttons zu beeinflussen. */
+        .members {
+            position: absolute;
+            left: 14px;
+            right: 112px;
+            bottom: 10px;
+            max-height: 58px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 3px 12px;
+            padding: 2px 0;
+            font-size: 11.5px;
+            line-height: 1.25;
+            scrollbar-width: thin;
+        }
+        .member {
+            min-width: 0;
+            display: grid;
+            grid-template-columns: 10px minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+        }
+        .dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(127,127,127,.50);
+        }
+        .member.on .dot { background: #00c7b0; }
+        .member.unknown .dot { background: #d49b21; }
+        .member-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .member-state {
+            opacity: .62;
+            font-size: 10.5px;
+        }
+        .empty {
+            grid-column: 1 / -1;
+            opacity: .58;
+            font-size: 11.5px;
+        }
+
+        @media (max-width: 640px) {
+            .root { min-height: 250px; padding: 4px 5px 8px; }
+            .layout {
+                grid-template-columns: minmax(0, 360px) 66px;
+                column-gap: 5px;
+                min-height: 230px;
+            }
+            .dial { max-width: 360px; min-height: 225px; }
+            .reserved-right { width: 66px; height: 44px; }
+            .power { width: 94px; height: 94px; border-radius: 47px; }
+            .power i { font-size: 44px; }
+            .members {
+                left: 9px;
+                right: 80px;
+                bottom: 8px;
+                max-height: 52px;
+                grid-template-columns: 1fr;
+                gap: 2px;
+                font-size: 10.8px;
+            }
+            .member-state { font-size: 10px; }
+        }
+        @media (max-width: 390px) {
+            .layout {
+                grid-template-columns: minmax(0, 1fr) 58px;
+                column-gap: 2px;
+            }
+            .dial { min-width: 0; }
+            .reserved-right { width: 58px; height: 40px; }
+            .power { width: 84px; height: 84px; border-radius: 42px; }
+            .power i { font-size: 39px; }
+            .members { right: 68px; max-height: 48px; }
+        }
     </style>
 </head>
 <body>
-<div class="tile">
-    <div class="head">
-        <span id="bulb" class="bulb"><i class="fa-light fa-lightbulb"></i></span>
-        <div class="texts">
-            <div id="name" class="name"></div>
-            <div id="status" class="status"></div>
+<div id="root" class="root">
+    <div class="layout">
+        <div class="dial">
+            <div id="halo" class="halo"></div>
+            <button id="powerButton" class="power" type="button" aria-label="Lichtgruppe schalten" title="Lichtgruppe schalten">
+                <i class="fa-light fa-power-off"></i>
+            </button>
         </div>
+        <div class="reserved-right" aria-hidden="true"></div>
     </div>
-    <div class="buttons">
-        <button id="on" type="button">EIN</button>
-        <button id="off" type="button">AUS</button>
-    </div>
+    <div id="members" class="members"></div>
 </div>
 <script>
-    let state = %%INITIAL_DATA%%;
-    const bulb = document.getElementById('bulb');
-    const name = document.getElementById('name');
-    const status = document.getElementById('status');
-    const onButton = document.getElementById('on');
-    const offButton = document.getElementById('off');
+(function () {
+    var state = %%INITIAL_DATA%%;
+    var halo = document.getElementById('halo');
+    var powerButton = document.getElementById('powerButton');
+    var members = document.getElementById('members');
 
-    function normalizeMessage(message) {
-        if (typeof message === 'string') {
-            try { return JSON.parse(message); }
-            catch (_) { return {}; }
+    function renderMembers(list) {
+        while (members.firstChild) {
+            members.removeChild(members.firstChild);
         }
-        return message && typeof message === 'object' ? message : {};
+
+        if (!list || !list.length) {
+            var empty = document.createElement('div');
+            empty.className = 'empty';
+            empty.textContent = 'Keine Lichter ausgewählt';
+            members.appendChild(empty);
+            return;
+        }
+
+        for (var i = 0; i < list.length; i++) {
+            var item = list[i] || {};
+            var row = document.createElement('div');
+            var current = Number(item.state);
+            row.className = 'member ' + (current === 1 ? 'on' : (current === 0 ? 'off' : 'unknown'));
+
+            var dot = document.createElement('span');
+            dot.className = 'dot';
+
+            var name = document.createElement('span');
+            name.className = 'member-name';
+            name.textContent = item.name || ('#' + String(item.id || ''));
+            name.title = name.textContent;
+
+            var status = document.createElement('span');
+            status.className = 'member-state';
+            status.textContent = current === 1 ? 'EIN' : (current === 0 ? 'AUS' : '?');
+
+            row.appendChild(dot);
+            row.appendChild(name);
+            row.appendChild(status);
+            members.appendChild(row);
+        }
     }
 
     function render(next) {
-        state = Object.assign({}, state || {}, next || {});
-        const current = Number(state.state);
-        const count = Number(state.memberCount) || 0;
-        const known = Number(state.knownCount) || 0;
-
-        name.textContent = state.name || 'LCN Lichtgruppe';
-        bulb.classList.toggle('on', current === 1);
-        bulb.classList.toggle('mixed', current === 2 || current === 3);
-
-        let text = 'Keine Lichter';
-        if (count > 0) {
-            if (current === 0) text = 'AUS';
-            else if (current === 1) text = 'EIN';
-            else if (current === 2) text = 'GEMISCHT';
-            else text = 'STATUS UNBEKANNT';
-            if (known !== count) text += ` · ${known}/${count}`;
+        var key;
+        if (next && typeof next === 'object') {
+            for (key in next) {
+                if (Object.prototype.hasOwnProperty.call(next, key)) {
+                    state[key] = next[key];
+                }
+            }
         }
-        status.textContent = text;
-        onButton.disabled = count === 0;
-        offButton.disabled = count === 0;
+
+        var groupState = Number(state.state);
+        var canControl = !!state.canControl;
+        var nextOn = !!state.nextCommandOn;
+
+        powerButton.disabled = !canControl;
+        powerButton.setAttribute('aria-pressed', groupState === 1 ? 'true' : 'false');
+        powerButton.title = nextOn ? 'Alle Lichter EIN' : 'Alle Lichter AUS';
+
+        // Gleiches Lichtkranz-Prinzip wie beim Einzellicht: voll bei alle EIN,
+        // dezent bei gemischtem Zustand, aus bei alle AUS/unbekannt.
+        var glow = 0;
+        if (groupState === 1) { glow = 0.88; }
+        else if (groupState === 2) { glow = 0.36; }
+        halo.style.opacity = String(glow);
+
+        renderMembers(state.members || []);
     }
 
-    onButton.addEventListener('click', () => {
-        if (!state.memberCount) return;
-        requestAction('On', true);
-    });
-    offButton.addEventListener('click', () => {
-        if (!state.memberCount) return;
-        requestAction('Off', true);
-    });
-
-    function handleMessage(message) {
-        render(normalizeMessage(message));
+    function sendAction(ident, value) {
+        if (typeof requestAction === 'function') {
+            requestAction(ident, value);
+        }
     }
+
+    powerButton.onclick = function (event) {
+        if (event) { event.stopPropagation(); }
+        if (!state.canControl) { return; }
+
+        // Optimistisch nur die nächste Bedienrichtung umschalten; die echten
+        // Mitgliederzustände kommen weiterhin aus den Einzellichtinstanzen.
+        state.nextCommandOn = !state.nextCommandOn;
+        sendAction('ToggleGroup', true);
+    };
+
+    window.__lcnLightGroupHandleMessage = function (message) {
+        var data = message;
+        try {
+            if (typeof message === 'string') {
+                data = JSON.parse(message);
+            }
+            render(data);
+        } catch (e) {
+            // Letzte gültige Anzeige beibehalten.
+        }
+    };
 
     render(state);
+}());
+
+function handleMessage(message) {
+    if (typeof window.__lcnLightGroupHandleMessage === 'function') {
+        window.__lcnLightGroupHandleMessage(message);
+    }
+}
 </script>
 </body>
 </html>

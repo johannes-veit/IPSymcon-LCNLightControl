@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8
+- Lichtgruppe mit Einzellicht-gleichem Powerbutton
+- Mitgliederliste mit Status in der Gruppenkachel
+- Feste Schaltfolge EIN/AUS/EIN/AUS
+- 100 ms Bus-Entzerrung zwischen tatsächlich gesendeten Mitgliedsbefehlen
+
+# Changelog
+
 ## 0.5.7
 - Power-Button unabhängig vom Dimmen-Zustand positionsfest
 - Unsichtbarer reservierter 100-%-Button-Slot für identische horizontale Ausrichtung

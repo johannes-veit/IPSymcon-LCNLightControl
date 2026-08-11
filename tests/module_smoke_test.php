@@ -332,20 +332,66 @@ $light->ApplyChanges();
 assertTrue($light->GetBrightnessVariableID() > 0, 'Dimmbar muss Helligkeitsvariable anlegen');
 assertTrue($light->GetIDForIdent('DimmerVisible') > 0, 'Dimmbar muss Dimmen-Schalter anlegen');
 
-// Put child back ON for group test.
+// Group regression with two members: first visual press always ON, second OFF.
+// Member 1 starts ON; member 2 starts OFF. The first group press may therefore
+// send only to member 2, while the second press must send to both.
 $GLOBALS['SIM']['variables'][301]['value'] = 60;
 $light->MessageSink(time(), 301, 10603, [60, true, 72, time()]);
+
+$GLOBALS['SIM']['instances'][201] = ['name'=>'M32','moduleID'=>'{LCN-MODULE}'];
+$GLOBALS['SIM']['instances'][400] = [
+    'name'=>'Ausgang 1 M32',
+    'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
+    'connectionID'=>998,
+    'properties'=>['Unit'=>0,'Channel'=>0]
+];
+$GLOBALS['SIM']['variables'][401] = ['VariableType'=>1,'VariableProfile'=>'~Intensity.100','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>0];
+$GLOBALS['SIM']['objects'][401] = ['ObjectName'=>'Intensität','ObjectIdent'=>'Intensity','ParentID'=>400];
+$GLOBALS['SIM']['children'][400][] = 401;
+
+$light2 = new LCNLight(1003);
+$GLOBALS['SIM']['instances'][1003]['name'] = 'EG Flur';
+$GLOBALS['SIM']['instances'][1003]['moduleID'] = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
+$light2->Create();
+$light2->SetTestProperty('SendModule', 201);
+$light2->SetTestProperty('OutputNumber', 1);
+$light2->SetTestProperty('Table', 'A');
+$light2->SetTestProperty('Key', 4);
+$light2->SetTestProperty('Dimmable', false);
+$light2->SetTestProperty('FeedbackVariable', 401);
+$light2->ApplyChanges();
+assertTrue($light->GetPowerState() === 1, 'Gruppentest: Licht 1 muss initial EIN sein');
+assertTrue($light2->GetPowerState() === 0, 'Gruppentest: Licht 2 muss initial AUS sein');
+
 $group = new LCNLightGroup(1100);
 $GLOBALS['SIM']['instances'][1100]['name'] = 'Paniklicht';
 $GLOBALS['SIM']['instances'][1100]['moduleID'] = '{496D7C2B-32AD-42B8-B1BF-51CD220F8665}';
 $group->Create();
-$group->SetTestProperty('Members', json_encode([['InstanceID'=>1000]]));
+$group->SetTestProperty('Members', json_encode([['InstanceID'=>1000], ['InstanceID'=>1003]]));
 $group->ApplyChanges();
-$beforeGroup = count($GLOBALS['SIM']['commands']);
-$group->SetPower(false);
-assertTrue(count($GLOBALS['SIM']['commands']) === $beforeGroup + 1, 'Gruppe AUS muss genau einen nötigen Kurzbefehl senden');
-assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'TS','K---00100000'], 'Gruppe darf nur den LCN-Memory-Kurzbefehl senden');
-assertTrue($light->GetPowerState() === 0, 'Gruppenbefehl muss lokalen Mitgliedsstatus sofort aktualisieren');
+$groupTile = $group->GetVisualizationTile();
+assertTrue(str_contains($groupTile, 'EG Wohnen Kamin'), 'Gruppenkachel muss Mitglied 1 namentlich auflisten');
+assertTrue(str_contains($groupTile, 'EG Flur'), 'Gruppenkachel muss Mitglied 2 namentlich auflisten');
+assertTrue(str_contains($groupTile, "sendAction('ToggleGroup', true)"), 'Gruppenkachel muss einen einzelnen ToggleGroup-Powerbutton besitzen');
+
+$beforeGroupOn = count($GLOBALS['SIM']['commands']);
+$group->ToggleGroup();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeGroupOn + 1, 'Erster Gruppendruck EIN darf nur das noch ausgeschaltete Licht schalten');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',201,'TS','K---00010000'], 'Erster Gruppendruck muss das ausgeschaltete A4-Licht per Memory-Kurz einschalten');
+assertTrue($light->GetPowerState() === 1 && $light2->GetPowerState() === 1, 'Nach erstem Gruppendruck müssen alle Mitglieder EIN sein');
+
+$beforeGroupOff = count($GLOBALS['SIM']['commands']);
+$group->ToggleGroup();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeGroupOff + 2, 'Zweiter Gruppendruck AUS muss beide eingeschalteten Lichter schalten');
+$lastTwo = array_slice($GLOBALS['SIM']['commands'], -2);
+assertTrue($lastTwo[0] === ['send',200,'TS','K---00100000'], 'Gruppe AUS: Licht 1 muss normalen Memory-Kurzbefehl erhalten');
+assertTrue($lastTwo[1] === ['send',201,'TS','K---00010000'], 'Gruppe AUS: Licht 2 muss normalen Memory-Kurzbefehl erhalten');
+assertTrue($light->GetPowerState() === 0 && $light2->GetPowerState() === 0, 'Nach zweitem Gruppendruck müssen alle Mitglieder AUS sein');
+
+$beforeGroupOnAgain = count($GLOBALS['SIM']['commands']);
+$group->ToggleGroup();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeGroupOnAgain + 2, 'Dritter Gruppendruck muss wieder alle Lichter EIN schalten');
+assertTrue($light->GetPowerState() === 1 && $light2->GetPowerState() === 1, 'Dritter Gruppendruck muss wieder EIN ergeben');
 
 $cmd = new LCNCommand(1200);
 $GLOBALS['SIM']['instances'][1200]['name'] = 'Zentral AUS';

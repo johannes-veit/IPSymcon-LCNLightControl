@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.7', 'Bibliotheksversion muss 0.5.7 sein');
+check(($library['version'] ?? null) === '0.5.8', 'Bibliotheksversion muss 0.5.8 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -70,7 +70,17 @@ check(!str_contains($light, "MaintainVariable('FullBrightness'"), '100%-Button d
 
 $group = (string) file_get_contents($root . '/LCNLightGroup/module.php');
 check(!str_contains($group, 'LCN_SetIntensity'), 'Lichtgruppe darf keine 100%-/Helligkeitsbefehle senden');
-check(str_contains($group, 'COMMAND_DELAY_US = 50000'), '50-ms-Gruppenentzerrung fehlt');
+check(str_contains($group, 'COMMAND_DELAY_US = 100000'), '100-ms-Gruppenentzerrung fehlt');
+check(str_contains($group, "RegisterAttributeBoolean('NextCommandOn', true)"), 'Feste Gruppen-Schaltfolge muss mit EIN starten');
+check(str_contains($group, 'public function ToggleGroup()'), 'Einzelner Gruppen-Toggle fehlt');
+check(str_contains($group, "'members' => \$members"), 'Gruppenkachel muss Mitgliederinformationen liefern');
+$groupHtml = (string) file_get_contents($root . '/LCNLightGroup/module.html');
+check(str_contains($groupHtml, 'class="power"'), 'Gruppenkachel braucht großen runden Powerbutton');
+check(str_contains($groupHtml, "sendAction('ToggleGroup', true)"), 'Gruppen-Powerbutton muss ToggleGroup auslösen');
+check(str_contains($groupHtml, 'id="members"'), 'Mitgliederliste fehlt in der Gruppenkachel');
+check(str_contains($groupHtml, 'left: 50%'), 'Gruppen-Powerbutton muss wie Einzellicht horizontal mittig stehen');
+check(str_contains($groupHtml, 'top: 51%'), 'Gruppen-Powerbutton muss wie Einzellicht vertikal gleich positioniert sein');
+check(!str_contains($groupHtml, '100 %'), 'Lichtgruppe darf keinen 100%-Button enthalten');
 
 if ($errors !== []) {
     foreach ($errors as $error) {

@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "Hier werden vorhandene 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe setzt keine Dimmwerte. Jede Leuchte behält ihren LCN-Memorywert."
+      "caption": "Hier werden vorhandene 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe dimmt nicht und verändert keine LCN-Memorywerte."
     },
     {
       "type": "List",
@@ -25,10 +25,15 @@
     },
     {
       "type": "Label",
-      "caption": "Zwischen tatsächlich nötigen LCN-Telegrammen liegen intern 50 ms. Bereits passende Leuchten erhalten keinen Befehl. Die Gruppe setzt niemals 100 %, sondern nutzt ausschließlich die normalen Memory-Kurzbefehle der Einzellichter."
+      "caption": "Visualisierung: ein großer Gruppen-Powerbutton. Erster Druck schaltet alle ausgewählten Lichter EIN, der nächste alle AUS, danach wieder EIN usw. Bereits passende Lichter erhalten keinen unnötigen Toggle-Befehl. Zwischen tatsächlich gesendeten LCN-Telegrammen liegen intern 100 ms."
     }
   ],
   "actions": [
+    {
+      "type": "Button",
+      "caption": "Test: nächster Gruppenbefehl",
+      "onClick": "LCLG_ToggleGroup($id);"
+    },
     {
       "type": "Button",
       "caption": "Test: Gruppe EIN",

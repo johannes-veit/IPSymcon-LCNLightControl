@@ -9,7 +9,10 @@ class LCNLightGroup extends IPSModuleStrict
     private const MSG_VARIABLE_UPDATE = 10603;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
     private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
-    private const COMMAND_DELAY_US = 50000; // 50 ms Bus-Entzerrung nur zwischen tatsächlich gesendeten Befehlen.
+
+    // Bewusste Bus-Entzerrung. Es wird nur zwischen tatsächlich gesendeten
+    // LCN-Kurzbefehl-Telegrammen gewartet, niemals vor dem ersten Telegramm.
+    private const COMMAND_DELAY_US = 100000; // 100 ms
 
     public function Create(): void
     {
@@ -17,9 +20,14 @@ class LCNLightGroup extends IPSModuleStrict
 
         $this->RegisterPropertyString('Members', '[]');
 
-        // 0.1.x-Kompatibilität: alte Rückmeldeliste bleibt registriert und wird beim Apply abgemeldet.
+        // Kompatibilitäts-/Beobachtungsattribute.
         $this->RegisterAttributeString('FeedbackVariables', '[]');
         $this->RegisterAttributeString('ObservedStatusVariables', '[]');
+        $this->RegisterAttributeString('ObservedMemberInstances', '[]');
+
+        // Die Gruppenbedienung ist absichtlich unabhängig vom momentanen Mischzustand:
+        // erster Druck = alle EIN, danach AUS, EIN, AUS ...
+        $this->RegisterAttributeBoolean('NextCommandOn', true);
 
         $this->EnsureVariables();
         $this->SetVisualizationType(1);
@@ -38,7 +46,15 @@ class LCNLightGroup extends IPSModuleStrict
         }
 
         $changed = false;
-        foreach (['FeedbackVariables' => '[]', 'ObservedStatusVariables' => '[]'] as $name => $default) {
+        $defaults = [
+            'FeedbackVariables' => '[]',
+            'ObservedStatusVariables' => '[]',
+            'ObservedMemberInstances' => '[]',
+            // Bestehende Gruppen starten nach dem Update bewusst wieder mit EIN.
+            'NextCommandOn' => true
+        ];
+
+        foreach ($defaults as $name => $default) {
             if (!property_exists($data->attributes, $name)) {
                 $data->attributes->{$name} = $default;
                 $changed = true;
@@ -62,17 +78,16 @@ class LCNLightGroup extends IPSModuleStrict
         $this->DetachMessages();
         $this->ResetReferences();
 
-        $members = $this->GetMemberIDs();
-        $observed = [];
-        $validMemberCount = 0;
+        $members = $this->GetValidMemberIDs();
+        $observedStatus = [];
+        $observedMembers = [];
 
         foreach ($members as $memberID) {
-            if (!$this->IsLCNLightInstance($memberID)) {
-                continue;
-            }
-
-            $validMemberCount++;
             $this->RegisterReference($memberID);
+            $observedMembers[] = $memberID;
+
+            // Namensänderungen eines Mitglieds sofort in der kleinen Statusliste zeigen.
+            $this->RegisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
 
             try {
                 $statusID = LCL_GetStatusVariableID($memberID);
@@ -82,7 +97,7 @@ class LCNLightGroup extends IPSModuleStrict
             }
 
             if ($statusID > 0 && IPS_VariableExists($statusID)) {
-                $observed[] = $statusID;
+                $observedStatus[] = $statusID;
                 $this->RegisterReference($statusID);
                 $this->RegisterMessage($statusID, self::MSG_VARIABLE_UPDATE);
             }
@@ -90,19 +105,22 @@ class LCNLightGroup extends IPSModuleStrict
 
         $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
 
-        $observed = array_values(array_unique($observed));
-        $encoded = json_encode($observed);
-        $this->WriteAttributeString('ObservedStatusVariables', $encoded === false ? '[]' : $encoded);
+        $this->WriteAttributeString('ObservedStatusVariables', $this->EncodeIDs($observedStatus));
+        $this->WriteAttributeString('ObservedMemberInstances', $this->EncodeIDs($observedMembers));
 
-        $this->SetSummary($validMemberCount . ' Licht' . ($validMemberCount === 1 ? '' : 'er'));
-        $this->SetStatus($validMemberCount > 0 ? self::STATUS_ACTIVE : self::STATUS_INACTIVE);
+        $count = count($members);
+        $this->SetSummary($count . ' Licht' . ($count === 1 ? '' : 'er'));
+        $this->SetStatus($count > 0 ? self::STATUS_ACTIVE : self::STATUS_INACTIVE);
         $this->Refresh();
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
-        if ($Message === self::MSG_OBJECT_NAME_CHANGED && $SenderID === $this->InstanceID) {
-            $this->RefreshVisualization();
+        if ($Message === self::MSG_OBJECT_NAME_CHANGED) {
+            $observedMembers = $this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances'));
+            if ($SenderID === $this->InstanceID || in_array($SenderID, $observedMembers, true)) {
+                $this->RefreshVisualization();
+            }
             return;
         }
 
@@ -110,8 +128,8 @@ class LCNLightGroup extends IPSModuleStrict
             return;
         }
 
-        $observed = json_decode($this->ReadAttributeString('ObservedStatusVariables'), true);
-        if (is_array($observed) && in_array($SenderID, $observed, true)) {
+        $observed = $this->DecodeIDs($this->ReadAttributeString('ObservedStatusVariables'));
+        if (in_array($SenderID, $observed, true)) {
             $this->Refresh();
         }
     }
@@ -119,6 +137,10 @@ class LCNLightGroup extends IPSModuleStrict
     public function RequestAction(string $Ident, mixed $Value): void
     {
         switch ($Ident) {
+            case 'ToggleGroup':
+                $this->ToggleGroup();
+                break;
+
             case 'On':
                 $this->SetPower(true);
                 break;
@@ -137,31 +159,49 @@ class LCNLightGroup extends IPSModuleStrict
     }
 
     /**
-     * Schaltet die Mitglieder definiert EIN/AUS. Jede Leuchte entscheidet anhand ihrer echten
-     * Rückmeldung, ob ihr normaler LCN-Memory-Kurzbefehl nötig ist. Keine 100%-Befehle.
-     * Zwischen tatsächlich gesendeten Telegrammen liegen 50 ms.
+     * Einziger visueller Gruppenknopf:
+     * erster Druck = alle EIN, danach AUS, EIN, AUS ...
+     * Der nächste Zielzustand wird absichtlich nicht aus dem Gruppen-Istzustand abgeleitet.
+     * So bleibt die Panik-Funktion eindeutig, auch wenn einzelne Leuchten zuvor manuell
+     * über GT8 verändert wurden.
+     */
+    public function ToggleGroup(): bool
+    {
+        $target = $this->ReadAttributeBoolean('NextCommandOn');
+        return $this->SetPower($target);
+    }
+
+    /**
+     * Schaltet alle ausgewählten LCN-Licht-Instanzen definiert auf den Zielzustand.
+     * Bereits passende Leuchten werden nicht getoggelt. Alle anderen erhalten ihren
+     * normalen LCN-Memory-Kurzbefehl über die jeweilige Einzellichtinstanz.
+     * Zwischen tatsächlich gesendeten Telegrammen liegen 100 ms.
+     *
+     * Es werden keine Helligkeits-/100%-Befehle erzeugt; die Memorywerte bleiben erhalten.
      */
     public function SetPower(bool $State): bool
     {
-        $members = array_values(array_filter(
-            $this->GetMemberIDs(),
-            fn (int $id): bool => $this->IsLCNLightInstance($id)
-        ));
-
+        $members = $this->GetValidMemberIDs();
         if ($members === []) {
             return false;
         }
 
         $allSuccessful = true;
-        $sentAny = false;
+        $sentCount = 0;
 
         foreach ($members as $memberID) {
             try {
                 $current = LCL_GetPowerState($memberID);
+
                 if ($current < 0) {
-                    // Definierte Gruppenaktion niemals durch blindes Toggeln ersetzen.
+                    // Mit einer reinen Memory-Toggle-Taste ist ein unbekannter Istzustand
+                    // nicht deterministisch auf EIN/AUS setzbar. Nicht blind toggeln.
                     $allSuccessful = false;
-                    $this->SendDebug('SetPower', sprintf('Mitglied #%d übersprungen: Rückmeldung unbekannt.', $memberID), 0);
+                    $this->SendDebug(
+                        'SetPower',
+                        sprintf('Mitglied #%d (%s) nicht geschaltet: Status unbekannt.', $memberID, IPS_GetName($memberID)),
+                        0
+                    );
                     continue;
                 }
 
@@ -169,22 +209,38 @@ class LCNLightGroup extends IPSModuleStrict
                     continue;
                 }
 
-                if ($sentAny) {
+                if ($sentCount > 0) {
                     usleep(self::COMMAND_DELAY_US);
                 }
 
-                $result = LCL_SetPower($memberID, $State);
-                $allSuccessful = $result && $allSuccessful;
-                if ($result) {
-                    $sentAny = true;
+                $result = (bool) LCL_SetPower($memberID, $State);
+                if (!$result) {
+                    $allSuccessful = false;
+                    $this->SendDebug(
+                        'SetPower',
+                        sprintf('Mitglied #%d (%s): Ziel %s konnte nicht gesendet werden.', $memberID, IPS_GetName($memberID), $State ? 'EIN' : 'AUS'),
+                        0
+                    );
+                    continue;
                 }
+
+                $sentCount++;
             } catch (Throwable $e) {
                 $allSuccessful = false;
-                $this->SendDebug('SetPower', sprintf('Mitglied #%d Fehler: %s', $memberID, $e->getMessage()), 0);
+                $this->SendDebug(
+                    'SetPower',
+                    sprintf('Mitglied #%d (%s) Fehler: %s', $memberID, IPS_GetName($memberID), $e->getMessage()),
+                    0
+                );
             }
         }
 
-        // Kein optimistischer Gruppenstatus. Die Mitglieds-Rückmeldungen aktualisieren die Gruppe.
+        // Die Bedienfolge bleibt bewusst eindeutig: nach EIN ist der nächste Druck AUS,
+        // nach AUS wieder EIN. Auch bereits passende Mitglieder zählen zur Gruppenaktion.
+        $this->WriteAttributeBoolean('NextCommandOn', !$State);
+
+        // Einzellicht-Instanzen spiegeln erfolgreiche Befehle sofort lokal. Dadurch kann
+        // die Mitgliederliste direkt aktualisiert werden, ohne einen zusätzlichen Bus-Read.
         $this->Refresh();
         return $allSuccessful;
     }
@@ -192,16 +248,21 @@ class LCNLightGroup extends IPSModuleStrict
     /** 0=alle aus, 1=alle ein, 2=gemischt, 3=unbekannt/leer. */
     public function GetGroupState(): int
     {
-        $states = $this->GetMemberStates();
-        if ($states === [] || in_array(-1, $states, true)) {
+        $members = $this->GetMemberInfo();
+        if ($members === []) {
             return 3;
         }
 
-        $onCount = count(array_filter($states, static fn (int $state): bool => $state === 1));
+        $known = array_values(array_filter($members, static fn (array $member): bool => $member['state'] >= 0));
+        if (count($known) !== count($members)) {
+            return 3;
+        }
+
+        $onCount = count(array_filter($known, static fn (array $member): bool => $member['state'] === 1));
         if ($onCount === 0) {
             return 0;
         }
-        if ($onCount === count($states)) {
+        if ($onCount === count($known)) {
             return 1;
         }
         return 2;
@@ -222,7 +283,7 @@ class LCNLightGroup extends IPSModuleStrict
 
     public function GetVisualizationTile(): string
     {
-        $html = file_get_contents(__DIR__ . '/module.html');
+        $html = @file_get_contents(__DIR__ . '/module.html');
         if ($html === false) {
             return '<div>LCN Light Group: module.html konnte nicht geladen werden.</div>';
         }
@@ -267,20 +328,32 @@ class LCNLightGroup extends IPSModuleStrict
         return array_values(array_unique($ids));
     }
 
-    private function GetMemberStates(): array
+    private function GetValidMemberIDs(): array
     {
-        $states = [];
-        foreach ($this->GetMemberIDs() as $memberID) {
-            if (!$this->IsLCNLightInstance($memberID)) {
-                continue;
-            }
+        return array_values(array_filter(
+            $this->GetMemberIDs(),
+            fn (int $id): bool => $this->IsLCNLightInstance($id)
+        ));
+    }
+
+    private function GetMemberInfo(): array
+    {
+        $result = [];
+        foreach ($this->GetValidMemberIDs() as $memberID) {
+            $state = -1;
             try {
-                $states[] = LCL_GetPowerState($memberID);
-            } catch (Throwable) {
-                $states[] = -1;
+                $state = (int) LCL_GetPowerState($memberID);
+            } catch (Throwable $e) {
+                $this->SendDebug('GetMemberInfo', sprintf('Mitglied #%d: %s', $memberID, $e->getMessage()), 0);
             }
+
+            $result[] = [
+                'id' => $memberID,
+                'name' => IPS_GetName($memberID),
+                'state' => in_array($state, [-1, 0, 1], true) ? $state : -1
+            ];
         }
-        return $states;
+        return $result;
     }
 
     private function IsLCNLightInstance(int $InstanceID): bool
@@ -295,18 +368,16 @@ class LCNLightGroup extends IPSModuleStrict
 
     private function BuildTileState(): array
     {
-        $members = array_values(array_filter(
-            $this->GetMemberIDs(),
-            fn (int $id): bool => $this->IsLCNLightInstance($id)
-        ));
-        $states = $this->GetMemberStates();
-        $known = count(array_filter($states, static fn (int $state): bool => $state >= 0));
+        $members = $this->GetMemberInfo();
+        $known = count(array_filter($members, static fn (array $member): bool => $member['state'] >= 0));
 
         return [
-            'name' => IPS_GetName($this->InstanceID),
             'memberCount' => count($members),
             'knownCount' => $known,
-            'state' => $this->GetGroupState()
+            'state' => $this->GetGroupState(),
+            'nextCommandOn' => $this->ReadAttributeBoolean('NextCommandOn'),
+            'members' => $members,
+            'canControl' => count($members) > 0
         ];
     }
 
@@ -314,32 +385,37 @@ class LCNLightGroup extends IPSModuleStrict
     {
         $payload = json_encode($this->BuildTileState(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($payload !== false) {
-            $this->UpdateVisualizationValue($payload);
+            try {
+                $this->UpdateVisualizationValue($payload);
+            } catch (Throwable $e) {
+                $this->SendDebug('Visualisierung', 'UpdateVisualizationValue: ' . $e->getMessage(), 0);
+            }
         }
     }
 
     private function DetachMessages(): void
     {
-        // Alte 0.1.x native Feedback-Messages und neue Status-Messages sauber entfernen.
-        $lists = [
-            json_decode($this->ReadAttributeString('FeedbackVariables'), true),
-            json_decode($this->ReadAttributeString('ObservedStatusVariables'), true)
+        $statusLists = [
+            $this->DecodeIDs($this->ReadAttributeString('FeedbackVariables')),
+            $this->DecodeIDs($this->ReadAttributeString('ObservedStatusVariables'))
         ];
 
-        foreach ($lists as $list) {
-            if (!is_array($list)) {
-                continue;
-            }
+        foreach ($statusLists as $list) {
             foreach ($list as $variableID) {
-                $id = (int) $variableID;
-                if ($id <= 0) {
-                    continue;
-                }
                 try {
-                    $this->UnregisterMessage($id, self::MSG_VARIABLE_UPDATE);
+                    $this->UnregisterMessage($variableID, self::MSG_VARIABLE_UPDATE);
                 } catch (Throwable) {
                     // Bereits entfernt.
                 }
+            }
+        }
+
+        $memberInstances = $this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances'));
+        foreach ($memberInstances as $memberID) {
+            try {
+                $this->UnregisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
+            } catch (Throwable) {
+                // Bereits entfernt.
             }
         }
 
@@ -351,6 +427,7 @@ class LCNLightGroup extends IPSModuleStrict
 
         $this->WriteAttributeString('FeedbackVariables', '[]');
         $this->WriteAttributeString('ObservedStatusVariables', '[]');
+        $this->WriteAttributeString('ObservedMemberInstances', '[]');
     }
 
     private function ResetReferences(): void
@@ -362,5 +439,21 @@ class LCNLightGroup extends IPSModuleStrict
                 // Referenz bereits entfernt.
             }
         }
+    }
+
+    private function EncodeIDs(array $IDs): string
+    {
+        $ids = array_values(array_unique(array_map('intval', $IDs)));
+        $encoded = json_encode($ids);
+        return $encoded === false ? '[]' : $encoded;
+    }
+
+    private function DecodeIDs(string $JSON): array
+    {
+        $decoded = json_decode($JSON, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        return array_values(array_unique(array_filter(array_map('intval', $decoded), static fn (int $id): bool => $id > 0)));
     }
 }
