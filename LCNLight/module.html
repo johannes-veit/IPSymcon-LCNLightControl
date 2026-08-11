@@ -356,7 +356,10 @@
 
         var glow = 0;
         if (on) {
-            glow = 0.24 + 0.72 * (level / 100);
+            // Nicht dimmbare Leuchten haben keinen sinnvollen Helligkeitswert.
+            // Bei EIN deshalb denselben vollen Lichtkranz wie ein dimmbares Licht
+            // bei 100 %. Dimmbaren Leuchten folgt der Kranz weiterhin dem Pegel.
+            glow = dimmable ? (0.24 + 0.72 * (level / 100)) : 0.96;
         }
         halo.style.opacity = String(glow);
         paint(level);

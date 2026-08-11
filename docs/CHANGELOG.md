@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.5.8
+## 0.5.9
+- Gruppenmitglieder ohne Scrollfenster, Kachel wächst nach unten
+- Voller Lichtkranz bei eingeschalteten, nicht dimmbaren Einzellichtern
+
+0.5.8
 - Lichtgruppe mit Einzellicht-gleichem Powerbutton
 - Mitgliederliste mit Status in der Gruppenkachel
 - Feste Schaltfolge EIN/AUS/EIN/AUS

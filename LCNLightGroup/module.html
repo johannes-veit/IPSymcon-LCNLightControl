@@ -9,8 +9,9 @@
         html, body {
             margin: 0;
             width: 100%;
-            height: 100%;
-            overflow: hidden;
+            min-height: 100%;
+            height: auto;
+            overflow: visible;
             background: transparent;
             color: inherit;
             font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
@@ -18,27 +19,35 @@
         }
         button { font: inherit; color: inherit; }
 
-        /* Exakt dasselbe Grundraster und dieselbe Power-Position wie LCN Licht 0.5.7. */
+        /*
+         * Der obere Bedienbereich nutzt exakt dasselbe Raster wie LCN Licht.
+         * Die Mitgliederliste liegt danach im normalen Dokumentfluss. Dadurch
+         * bleibt der Power-Button immer an derselben Position und die Kachel kann
+         * für zusätzliche Mitglieder nach unten wachsen, statt intern zu scrollen.
+         */
         .root {
             position: relative;
             width: 100%;
-            height: 100%;
             min-height: 280px;
+            height: auto;
             padding: 8px 10px 12px;
             display: flex;
-            align-items: center;
-            justify-content: center;
+            flex-direction: column;
+            align-items: stretch;
+            overflow: visible;
         }
         .layout {
             width: 100%;
             max-width: 650px;
-            height: 100%;
+            height: 250px;
             min-height: 250px;
+            flex: 0 0 250px;
             display: grid;
             grid-template-columns: minmax(0, 470px) 86px;
             align-items: center;
             justify-content: center;
             column-gap: 14px;
+            margin: 0 auto;
         }
         .dial {
             position: relative;
@@ -46,11 +55,11 @@
             justify-self: stretch;
             width: 100%;
             max-width: 470px;
-            height: min(100%, 430px);
-            min-height: 245px;
+            height: 250px;
+            min-height: 250px;
         }
 
-        /* Zweite Spalte bleibt absichtlich reserviert wie beim Einzellicht mit 100%-Button. */
+        /* Gleiche dauerhaft reservierte rechte Spalte wie beim Einzellicht. */
         .reserved-right {
             grid-column: 2;
             width: 86px;
@@ -92,46 +101,56 @@
         .power:disabled { opacity: .45; cursor: default; }
         .power i { font-size: 54px; }
 
-        /* Kleine Mitgliederliste, ohne die Position des Power-Buttons zu beeinflussen. */
+        .members-wrap {
+            width: 100%;
+            max-width: 650px;
+            margin: 0 auto;
+            padding: 0 100px 2px 14px;
+            flex: 0 0 auto;
+        }
+        .members-title {
+            margin: 0 0 5px;
+            font-size: 11px;
+            line-height: 1.2;
+            opacity: .52;
+        }
         .members {
-            position: absolute;
-            left: 14px;
-            right: 112px;
-            bottom: 10px;
-            max-height: 58px;
-            overflow-y: auto;
-            overflow-x: hidden;
+            position: static;
+            width: 100%;
+            max-height: none;
+            overflow: visible;
             display: grid;
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 3px 12px;
-            padding: 2px 0;
+            gap: 4px 16px;
+            padding: 0;
             font-size: 11.5px;
-            line-height: 1.25;
-            scrollbar-width: thin;
+            line-height: 1.3;
         }
         .member {
             min-width: 0;
             display: grid;
             grid-template-columns: 10px minmax(0, 1fr) auto;
-            align-items: center;
+            align-items: start;
             gap: 5px;
-            white-space: nowrap;
         }
         .dot {
             width: 7px;
             height: 7px;
+            margin-top: 4px;
             border-radius: 50%;
             background: rgba(127,127,127,.50);
         }
         .member.on .dot { background: #00c7b0; }
         .member.unknown .dot { background: #d49b21; }
         .member-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
+            min-width: 0;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
         .member-state {
             opacity: .62;
             font-size: 10.5px;
+            white-space: nowrap;
         }
         .empty {
             grid-column: 1 / -1;
@@ -144,19 +163,20 @@
             .layout {
                 grid-template-columns: minmax(0, 360px) 66px;
                 column-gap: 5px;
+                height: 230px;
                 min-height: 230px;
+                flex-basis: 230px;
             }
-            .dial { max-width: 360px; min-height: 225px; }
+            .dial { max-width: 360px; height: 230px; min-height: 230px; }
             .reserved-right { width: 66px; height: 44px; }
             .power { width: 94px; height: 94px; border-radius: 47px; }
             .power i { font-size: 44px; }
+            .members-wrap {
+                padding: 0 76px 2px 9px;
+            }
             .members {
-                left: 9px;
-                right: 80px;
-                bottom: 8px;
-                max-height: 52px;
                 grid-template-columns: 1fr;
-                gap: 2px;
+                gap: 3px;
                 font-size: 10.8px;
             }
             .member-state { font-size: 10px; }
@@ -170,7 +190,7 @@
             .reserved-right { width: 58px; height: 40px; }
             .power { width: 84px; height: 84px; border-radius: 42px; }
             .power i { font-size: 39px; }
-            .members { right: 68px; max-height: 48px; }
+            .members-wrap { padding-right: 66px; }
         }
     </style>
 </head>
@@ -185,7 +205,11 @@
         </div>
         <div class="reserved-right" aria-hidden="true"></div>
     </div>
-    <div id="members" class="members"></div>
+
+    <div class="members-wrap">
+        <div class="members-title">Enthaltene Lichter</div>
+        <div id="members" class="members"></div>
+    </div>
 </div>
 <script>
 (function () {
@@ -250,10 +274,8 @@
         powerButton.setAttribute('aria-pressed', groupState === 1 ? 'true' : 'false');
         powerButton.title = nextOn ? 'Alle Lichter EIN' : 'Alle Lichter AUS';
 
-        // Gleiches Lichtkranz-Prinzip wie beim Einzellicht: voll bei alle EIN,
-        // dezent bei gemischtem Zustand, aus bei alle AUS/unbekannt.
         var glow = 0;
-        if (groupState === 1) { glow = 0.88; }
+        if (groupState === 1) { glow = 0.96; }
         else if (groupState === 2) { glow = 0.36; }
         halo.style.opacity = String(glow);
 
@@ -269,9 +291,6 @@
     powerButton.onclick = function (event) {
         if (event) { event.stopPropagation(); }
         if (!state.canControl) { return; }
-
-        // Optimistisch nur die nächste Bedienrichtung umschalten; die echten
-        // Mitgliederzustände kommen weiterhin aus den Einzellichtinstanzen.
         state.nextCommandOn = !state.nextCommandOn;
         sendAction('ToggleGroup', true);
     };

@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.8', 'Bibliotheksversion muss 0.5.8 sein');
+check(($library['version'] ?? null) === '0.5.9', 'Bibliotheksversion muss 0.5.9 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -81,6 +81,11 @@ check(str_contains($groupHtml, 'id="members"'), 'Mitgliederliste fehlt in der Gr
 check(str_contains($groupHtml, 'left: 50%'), 'Gruppen-Powerbutton muss wie Einzellicht horizontal mittig stehen');
 check(str_contains($groupHtml, 'top: 51%'), 'Gruppen-Powerbutton muss wie Einzellicht vertikal gleich positioniert sein');
 check(!str_contains($groupHtml, '100 %'), 'Lichtgruppe darf keinen 100%-Button enthalten');
+
+check(!str_contains($groupHtml, 'overflow-y: auto'), 'Mitgliederliste darf kein internes vertikales Scrollfenster mehr haben');
+check(str_contains($groupHtml, 'max-height: none'), 'Mitgliederliste muss ohne Höhenbegrenzung dargestellt werden');
+check(str_contains($groupHtml, 'height: auto'), 'Gruppenkachel muss in der Höhe mit der Mitgliederliste wachsen können');
+check(str_contains($html, "glow = dimmable ? (0.24 + 0.72 * (level / 100)) : 0.96;"), 'Nicht dimmbares EIN muss vollen 100%-Lichtkranz verwenden');
 
 if ($errors !== []) {
     foreach ($errors as $error) {
