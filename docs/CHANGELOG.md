@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.11
+- LCN Befehl: großer grüner Rundtaster in gleicher Flucht wie Einzellichter
+- Zustandsloser Impuls: jeder Druck sendet denselben LCN-Kurzbefehl
+- Kein Lichtkranz und keine Umschalt-/Statuslogik
+
+# Changelog
+
 ## 0.5.10
 - Panikgruppen automatisch am Instanznamen erkannt
 - Gedämpft roter Gruppen-Powerbutton bei Namen mit `panik`

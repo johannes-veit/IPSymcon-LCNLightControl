@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.10', 'Bibliotheksversion muss 0.5.10 sein');
+check(($library['version'] ?? null) === '0.5.11', 'Bibliotheksversion muss 0.5.11 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -98,3 +98,12 @@ if ($errors !== []) {
 }
 
 echo "Repository integrity tests OK\n";
+
+// 0.5.11: LCN Befehl ist ein zustandsloser Rundtaster in Einzellicht-Geometrie.
+$commandHtml = file_get_contents(__DIR__ . '/../LCNCommand/module.html');
+check($commandHtml !== false, 'LCNCommand module.html muss lesbar sein');
+check(str_contains($commandHtml, 'background: #00c7b0'), 'LCNCommand muss den grünen Symcon-Rundbutton verwenden');
+check(str_contains($commandHtml, 'width: 116px'), 'LCNCommand Rundbutton muss Desktop-Geometrie des Einzellichts verwenden');
+check(str_contains($commandHtml, "requestAction('Trigger', true)"), 'LCNCommand muss bei jedem Druck Trigger senden');
+check(!str_contains($commandHtml, 'halo'), 'LCNCommand darf keinen Lichtkranz besitzen');
+check(!str_contains($commandHtml, 'aria-pressed'), 'LCNCommand darf keinen persistenten EIN/AUS-Zustand darstellen');
