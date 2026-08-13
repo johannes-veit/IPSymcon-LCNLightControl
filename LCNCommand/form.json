@@ -17,10 +17,22 @@
           "name": "Table",
           "caption": "Tastentabelle",
           "options": [
-            {"caption": "A", "value": "A"},
-            {"caption": "B", "value": "B"},
-            {"caption": "C", "value": "C"},
-            {"caption": "D", "value": "D"}
+            {
+              "caption": "A",
+              "value": "A"
+            },
+            {
+              "caption": "B",
+              "value": "B"
+            },
+            {
+              "caption": "C",
+              "value": "C"
+            },
+            {
+              "caption": "D",
+              "value": "D"
+            }
           ]
         },
         {
@@ -39,26 +51,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Optional können vorhandene 'LCN Licht'-Instanzen ausgewählt werden. Diese werden vom Zentralbefehl nicht direkt geschaltet; ihr aktueller AN/AUS-Status wird lediglich in der Kachel aufgelistet."
-        },
-        {
-          "type": "List",
-          "name": "Members",
-          "caption": "Anzuzeigende Lichter",
-          "rowCount": 8,
-          "add": true,
-          "delete": true,
-          "columns": [
-            {
-              "caption": "LCN Licht-Instanz",
-              "name": "InstanceID",
-              "width": "auto",
-              "add": 0,
-              "edit": {
-                "type": "SelectInstance"
-              }
-            }
-          ]
+          "caption": "Die Kachel listet automatisch alle vorhandenen 'LCN Licht'-Instanzen mit ihrem aktuellen AN/AUS-Status auf. Eine manuelle Auswahl ist nicht erforderlich. Der Zentralbefehl schaltet diese Instanzen nicht direkt; er sendet weiterhin nur den konfigurierten LCN-Tastendruck."
         }
       ]
     }
@@ -71,7 +64,15 @@
     }
   ],
   "status": [
-    {"code": 102, "icon": "active", "caption": "Aktiv"},
-    {"code": 104, "icon": "inactive", "caption": "LCN-Sendemodul fehlt"}
+    {
+      "code": 102,
+      "icon": "active",
+      "caption": "Aktiv"
+    },
+    {
+      "code": 104,
+      "icon": "inactive",
+      "caption": "LCN-Sendemodul fehlt"
+    }
   ]
 }

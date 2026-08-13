@@ -213,6 +213,13 @@ $GLOBALS['SIM']['variables'][301]['value'] = 72;
 $light->MessageSink(time(), 301, 10603, [72, true, 60, time()]);
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 72, 'Echte GT8-/LCN-Änderung muss Symcon überschreiben');
 
+// Regression 0.5.13: Symcon documents MessageSink-$Data as undocumented.
+// Even if Data[1] looks false, a real change of the native variable itself must
+// be detected by reading GetValue() and must update the module (GT8 priority).
+$GLOBALS['SIM']['variables'][301]['value'] = 68;
+$light->MessageSink(time(), 301, 10603, [999, false, 999, time()]);
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 68, 'GT8/LCN-Aenderung muss auch bei unbrauchbarem VM_UPDATE-Data anhand des echten Variablenwerts erkannt werden');
+
 $forbidden = array_column($GLOBALS['SIM']['commands'], 0);
 assertTrue(!in_array('forbidden-level', $forbidden, true), 'LCN_SetIntensity darf nicht aufgerufen werden');
 assertTrue(!in_array('forbidden-requestAction', $forbidden, true), 'Native Variable RequestAction darf nicht aufgerufen werden');
@@ -402,18 +409,17 @@ $cmd->Create();
 $cmd->SetTestProperty('SendModule', 200);
 $cmd->SetTestProperty('Table', 'D');
 $cmd->SetTestProperty('Key', 4);
-$cmd->SetTestProperty('Members', json_encode([['InstanceID'=>1000], ['InstanceID'=>1003]]));
 $cmd->ApplyChanges();
 $cmdTile = $cmd->GetVisualizationTile();
-assertTrue(str_contains($cmdTile, 'EG Wohnen Kamin'), 'LCNCommand muss ausgewähltes Licht 1 in der Statusliste anzeigen');
-assertTrue(str_contains($cmdTile, 'EG Flur'), 'LCNCommand muss ausgewähltes Licht 2 in der Statusliste anzeigen');
+assertTrue(str_contains($cmdTile, 'EG Wohnen Kamin'), 'LCNCommand muss automatisch EG Wohnen Kamin in der Statusliste anzeigen');
+assertTrue(str_contains($cmdTile, 'EG Flur'), 'LCNCommand muss automatisch EG Flur in der Statusliste anzeigen');
 $beforeCmd = count($GLOBALS['SIM']['commands']);
 $cmd->Trigger();
 assertTrue(count($GLOBALS['SIM']['commands']) === $beforeCmd + 1, 'LCNCommand muss pro Druck genau einen Tastentelegramm senden');
 assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'TS','---K00010000'], 'LCNCommand D4 falsch');
 $cmdFeedback = json_decode($cmd->lastVisualization, true);
 assertTrue((int) ($cmdFeedback['feedbackSerial'] ?? 0) === 1, 'LCNCommand muss nach erfolgreichem Befehl FeedbackSerial erhöhen');
-assertTrue(count($cmdFeedback['members'] ?? []) === 2, 'LCNCommand muss zwei Lichtstatus an die Visualisierung liefern');
+assertTrue(count($cmdFeedback['members'] ?? []) >= 2, 'LCNCommand muss automatisch alle vorhandenen LCNLight-Instanzen an die Visualisierung liefern');
 $cmd->Trigger();
 assertTrue(count($GLOBALS['SIM']['commands']) === $beforeCmd + 2, 'Zweiter LCNCommand-Druck muss denselben Befehl erneut senden');
 assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'TS','---K00010000'], 'Zweiter LCNCommand-Druck muss identisch bleiben');

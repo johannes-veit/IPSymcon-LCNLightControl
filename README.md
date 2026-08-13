@@ -1,9 +1,12 @@
-# IPSymcon LCN Light Control 0.5.12
+# IPSymcon LCN Light Control 0.5.13
 
-Gesamtbibliothek mit allen drei Modulen:
+Vollständige IP-Symcon-Bibliothek mit `LCNLight`, `LCNLightGroup` und `LCNCommand`.
 
-- **LCN Licht** – unverändert gegenüber 0.5.11.
-- **LCN Lichtgruppe** – zusätzlich 3 Sekunden sichtbares Feedback **„Befehl gesendet“** nach Gruppenbetätigung.
-- **LCN Befehl** – optional auswählbare LCN-Lichtinstanzen werden mit aktuellem **AN/AUS**-Status in der Kachel aufgelistet; nach erfolgreichem Impuls erscheint 3 Sekunden **„Befehl gesendet“**.
+## Änderungen 0.5.13
 
-Der Zentralbefehl bleibt zustandslos: jeder Druck sendet erneut exakt denselben konfigurierten LCN-Kurzbefehl. Die ausgewählten Lichter der Statusliste werden vom Modul nicht direkt geschaltet.
+- Externe GT8-/LCN-Änderungen werden über jede `VM_UPDATE`-Meldung der manuell zugeordneten nativen LCN-`Intensity`-Variable erkannt.
+- Der aktuelle Wert wird dabei immer direkt mit `GetValue()` gelesen; das undokumentierte `MessageSink`-`$Data` wird nicht mehr interpretiert.
+- Unveränderte Wiederholungen desselben nativen Intensity-Rohwerts werden ignoriert, damit keine alten 0-%-Werte einen gerade ausgeführten Symcon-Befehl zurücksetzen.
+- `LCN Befehl` / Zentral AUS listet automatisch alle vorhandenen `LCN Licht`-Instanzen mit AN/AUS-Status auf. Eine manuelle Mitgliederliste ist nicht mehr nötig.
+- `Befehl gesendet` bei LCN Befehl und Lichtgruppe bleibt erhalten.
+- Einzellicht-, Dimmkennlinien-, Gruppen- und Panik-Visualisierungslogik bleibt ansonsten unverändert.

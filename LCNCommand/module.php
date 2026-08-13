@@ -18,9 +18,9 @@ class LCNCommand extends IPSModuleStrict
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
 
-        // Optional: vorhandene LCN-Lichtinstanzen, deren Istzustand lediglich in
-        // der Befehlskachel angezeigt wird. Der Zentralbefehl selbst bleibt genau
-        // ein einzelner LCN-Tastendruck und steuert diese Instanzen nicht direkt.
+        // Legacy-Eigenschaft aus 0.5.12. Sie bleibt zur Update-Kompatibilität
+        // erhalten, wird aber nicht mehr benötigt: LCN Befehl zeigt automatisch
+        // alle vorhandenen LCNLight-Instanzen an.
         $this->RegisterPropertyString('Members', '[]');
 
         $this->RegisterAttributeString('ObservedStatusVariables', '[]');
@@ -236,23 +236,22 @@ class LCNCommand extends IPSModuleStrict
 
     private function GetMemberIDs(): array
     {
-        $rows = json_decode($this->ReadPropertyString('Members'), true);
-        if (!is_array($rows)) {
+        // Zentralbefehle besitzen selbst keine Lichtmitglieder. Für die reine
+        // Statusanzeige werden deshalb automatisch ALLE Instanzen unseres
+        // LCNLight-Moduls verwendet. Die alte Members-Konfiguration wird absichtlich
+        // nicht mehr benötigt.
+        try {
+            $ids = IPS_GetInstanceListByModuleID(self::LIGHT_MODULE_ID);
+        } catch (Throwable $e) {
+            $this->SendDebug('GetMemberIDs', 'LCNLight-Instanzliste nicht lesbar: ' . $e->getMessage(), 0);
             return [];
         }
 
-        $ids = [];
-        foreach ($rows as $row) {
-            if (!is_array($row)) {
-                continue;
-            }
-            $id = (int) ($row['InstanceID'] ?? 0);
-            if ($id > 0 && IPS_InstanceExists($id)) {
-                $ids[] = $id;
-            }
-        }
-
-        return array_values(array_unique($ids));
+        $ids = array_values(array_unique(array_map('intval', is_array($ids) ? $ids : [])));
+        usort($ids, static function (int $a, int $b): int {
+            return strnatcasecmp(IPS_GetName($a), IPS_GetName($b));
+        });
+        return $ids;
     }
 
     private function GetValidMemberIDs(): array

@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.12', 'Bibliotheksversion muss 0.5.12 sein');
+check(($library['version'] ?? null) === '0.5.13', 'Bibliotheksversion muss 0.5.13 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -45,7 +45,9 @@ check(!str_contains($light, 'IPS_GetInstanceListByModuleID'), 'Automatische glob
 check(!str_contains($light, 'ResolveStatusVariable'), 'Zweite STATUS-Rückmeldung darf nicht mehr ausgewertet werden');
 check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
 check(str_contains($light, '$this->ApplyLocalDimmingState($visualLevel, $lcnLevel);'), 'Dimmer muss erfolgreichen visuellen Zielwert lokal spiegeln');
-check(str_contains($light, '$Data[1] === false'), 'Unveränderte VM_UPDATE-Wiederholungen müssen ignoriert werden');
+check(!str_contains($light, '$Data[1]'), 'LCNLight darf undokumentierte VM_UPDATE-Data-Felder nicht auswerten');
+check(str_contains($light, 'GetValue($intensityID)'), 'VM_UPDATE muss den realen nativen Intensity-Wert direkt lesen');
+check(str_contains($light, "LastNativeIntensity"), 'LCNLight muss echte Rohwertänderungen unabhängig von VM_UPDATE-Data verfolgen');
 check(str_contains($light, 'IsValidNativeIntensityVariable'), 'Manuelle Feedbackvariable muss streng validiert werden');
 check(str_contains($form, 'Rückmeldung wird bewusst nicht mehr automatisch gesucht'), 'Formular muss manuelle Rückmeldung erklären');
 check(!str_contains($form, 'Native LCN-Ausgangsinstanz für Rückmeldung'), 'Alte automatische/OutputInstance-Auswahl darf nicht mehr sichtbar sein');
@@ -109,7 +111,8 @@ check(str_contains($commandHtml, "status.textContent = current === 1 ? 'AN' : (c
 check(str_contains($commandHtml, 'Befehl gesendet'), 'LCNCommand Sende-Feedback fehlt');
 check(str_contains($commandHtml, '}, 3000);'), 'LCNCommand Sende-Feedback muss nach 3 Sekunden ausblenden');
 check(str_contains($command, "RegisterAttributeInteger('FeedbackSerial', 0)"), 'LCNCommand Feedback-Seriennummer fehlt');
-check(str_contains($commandForm, 'Anzuzeigende Lichter'), 'LCNCommand Formular muss Lichtauswahl für Statusanzeige enthalten');
+check(str_contains($command, 'IPS_GetInstanceListByModuleID(self::LIGHT_MODULE_ID)'), 'LCNCommand muss alle LCNLight-Instanzen automatisch ermitteln');
+check(str_contains($commandForm, 'automatisch alle vorhandenen'), 'LCNCommand Formular muss automatische Statusliste erklären');
 
 check(str_contains($group, "RegisterAttributeInteger('FeedbackSerial', 0)"), 'Lichtgruppe Feedback-Seriennummer fehlt');
 check(str_contains($group, 'AdvanceFeedbackSerial'), 'Lichtgruppe muss Sende-Feedback nach Betätigung auslösen');

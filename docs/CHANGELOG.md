@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.13
+- GT8/LCN externe Intensity-Änderungen robust über realen GetValue-Wert synchronisiert
+- Keine Auswertung des undokumentierten VM_UPDATE-$Data mehr
+- Zentral AUS zeigt automatisch alle LCNLight-Instanzen
+
 ## 0.5.12
 - LCN Befehl: optionale Liste von LCN-Lichtinstanzen mit AN/AUS-Status in der Visualisierung
 - LCN Befehl: temporäres Feedback „Befehl gesendet“ für 3 Sekunden nach erfolgreichem Tastentelegramm

@@ -46,6 +46,10 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterAttributeInteger('LastLevel', 0);
         $this->RegisterAttributeBoolean('LastOn', false);
         $this->RegisterAttributeInteger('LastFeedbackTimestamp', 0);
+        // Letzter tatsächlich aus der nativen LCN-Intensity gelesener Rohwert.
+        // Dient zur sicheren Erkennung externer GT8/LCN-Änderungen ohne Annahmen
+        // über den undokumentierten Inhalt von MessageSink-$Data.
+        $this->RegisterAttributeInteger('LastNativeIntensity', -1);
 
         $this->EnsureVariables();
         $this->SetVisualizationType(1);
@@ -106,7 +110,8 @@ class LCNLight extends IPSModuleStrict
             'FeedbackValid' => false,
             'LastLevel' => 0,
             'LastOn' => false,
-            'LastFeedbackTimestamp' => 0
+            'LastFeedbackTimestamp' => 0,
+            'LastNativeIntensity' => -1
         ];
         foreach ($defaults as $name => $default) {
             if (!property_exists($data->attributes, $name)) {
@@ -170,6 +175,7 @@ class LCNLight extends IPSModuleStrict
             $this->SyncFeedback();
         } else {
             $this->WriteAttributeBoolean('FeedbackValid', false);
+            $this->WriteAttributeInteger('LastNativeIntensity', -1);
         }
     }
 
@@ -180,24 +186,32 @@ class LCNLight extends IPSModuleStrict
         }
 
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        if ($intensityID <= 0 || $SenderID !== $intensityID) {
+        if ($intensityID <= 0 || $SenderID !== $intensityID || !IPS_VariableExists($intensityID)) {
             return;
         }
 
-        // VM_UPDATE: [new value, changed, old value, timestamp].
-        // Ignore unchanged re-announcements. These were the key reason the native
-        // visualization reverted to its old 0-value a few seconds after commands.
-        if (array_key_exists(1, $Data) && $Data[1] === false) {
-            $this->SendDebug('Feedback', 'Unveränderte INTENSITY-Wiederholung ignoriert.', 0);
+        // WICHTIG: Der Inhalt von $Data bei VM_UPDATE ist laut Symcon nicht
+        // dokumentiert. Daher werden keine positionsabhängigen Datenfelder ausgewertet.
+        // Stattdessen lesen wir bei jeder Meldung den realen aktuellen Wert der
+        // nativen LCN-Intensity-Variable. Nur eine echte Änderung dieses Rohwerts
+        // wird übernommen. Dadurch werden GT8-/LCN-Änderungen sofort erkannt,
+        // unveränderte/stale Wiederholungen können einen lokalen Schaltbefehl aber
+        // nicht einige Sekunden später wieder zurücksetzen.
+        try {
+            $rawLevel = $this->NormalizeLevel(GetValue($intensityID));
+        } catch (Throwable $e) {
+            $this->SendDebug('Feedback', 'Native INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
             return;
         }
 
-        if (array_key_exists(0, $Data) && (is_int($Data[0]) || is_float($Data[0]) || is_bool($Data[0]))) {
-            $this->ApplyFeedbackLevel($this->NormalizeLevel($Data[0]), $TimeStamp);
+        $lastRaw = $this->ReadAttributeInteger('LastNativeIntensity');
+        if ($lastRaw === $rawLevel) {
+            $this->SendDebug('Feedback', sprintf('INTENSITY unverändert bei %d%% - Wiederholung ignoriert.', $rawLevel), 0);
             return;
         }
 
-        $this->SyncFeedback();
+        $this->WriteAttributeInteger('LastNativeIntensity', $rawLevel);
+        $this->ApplyFeedbackLevel($rawLevel, $TimeStamp);
     }
 
     public function RequestAction(string $Ident, mixed $Value): void
@@ -380,6 +394,7 @@ class LCNLight extends IPSModuleStrict
             $level = $this->NormalizeLevel(GetValue($intensityID));
             $variable = IPS_GetVariable($intensityID);
             $timestamp = (int) ($variable['VariableUpdated'] ?? time());
+            $this->WriteAttributeInteger('LastNativeIntensity', $level);
             $this->ApplyFeedbackLevel($level, $timestamp);
         } catch (Throwable $e) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
