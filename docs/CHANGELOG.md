@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.14
+- Aktive, zentrale und deduplizierte LCN-Statusabfrage als Fallback für externe GT8-/LCN-Befehle
+- Polling-Master statt Statusabfrage durch jede Lichtinstanz
+- Native Intensity wird nach Statusabfragen explizit erneut eingelesen
+
+
 ## 0.5.13
 - GT8/LCN externe Intensity-Änderungen robust über realen GetValue-Wert synchronisiert
 - Keine Auswertung des undokumentierten VM_UPDATE-$Data mehr

@@ -10,6 +10,7 @@ $GLOBALS['SIM'] = [
     'commands' => [],
     'hidden' => [],
     'icons' => [],
+    'timers' => [],
     'nextVar' => 5000,
 ];
 
@@ -26,7 +27,7 @@ class IPSModuleStrict
     public function Create(): void {}
     public function ApplyChanges(): void {}
     public function Migrate(string $JSONData): string { return ''; }
-    public function SetTestProperty(string $name, mixed $value): void { $this->properties[$name] = $value; }
+    public function SetTestProperty(string $name, mixed $value): void { $this->properties[$name] = $value; $GLOBALS['SIM']['instances'][$this->InstanceID]['properties'][$name] = $value; }
     protected function RegisterPropertyInteger(string $n, int $v): void { $this->properties[$n] ??= $v; }
     protected function RegisterPropertyString(string $n, string $v): void { $this->properties[$n] ??= $v; }
     protected function RegisterPropertyBoolean(string $n, bool $v): void { $this->properties[$n] ??= $v; }
@@ -70,6 +71,8 @@ class IPSModuleStrict
     protected function GetReferenceList(): array { return array_values($this->references); }
     protected function RegisterMessage(int $id, int $msg): void {}
     protected function UnregisterMessage(int $id, int $msg): void {}
+    protected function RegisterTimer(string $name, int $interval, string $script): void { $GLOBALS['SIM']['timers'][$this->InstanceID][$name] = ['interval'=>$interval,'script'=>$script]; }
+    protected function SetTimerInterval(string $name, int $interval): void { $GLOBALS['SIM']['timers'][$this->InstanceID][$name]['interval'] = $interval; }
     protected function SetSummary(string $s): void { $GLOBALS['SIM']['instances'][$this->InstanceID]['summary'] = $s; }
     protected function SetStatus(int $s): void { $GLOBALS['SIM']['instances'][$this->InstanceID]['status'] = $s; }
     protected function UpdateVisualizationValue(string $v): void { $this->lastVisualization = $v; }
@@ -109,6 +112,7 @@ function LCN_SendCommand(int $id, string $fn, string $data): bool { $GLOBALS['SI
 function LCN_SetIntensity(int $id, int $level, int $ramp): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-level',$id,$level,$ramp]; return true; }
 function RequestAction(int $id, mixed $value): bool { $GLOBALS['SIM']['commands'][] = ['forbidden-requestAction',$id,$value]; return true; }
 function LCN_RequestStatus(int $id): bool { $GLOBALS['SIM']['commands'][] = ['request-status',$id]; return true; }
+function IPS_Sleep(int $ms): void {}
 
 require_once dirname(__DIR__) . '/LCNLight/module.php';
 require_once dirname(__DIR__) . '/LCNLightGroup/module.php';
@@ -118,6 +122,8 @@ function LCL_GetStatusVariableID(int $id): int { return $GLOBALS['SIM']['instanc
 function LCL_GetPowerState(int $id): int { return $GLOBALS['SIM']['instances'][$id]['object']->GetPowerState(); }
 function LCL_SetPower(int $id, bool $s): bool { return $GLOBALS['SIM']['instances'][$id]['object']->SetPower($s); }
 function LCL_RequestHardwareStatus(int $id): bool { return $GLOBALS['SIM']['instances'][$id]['object']->RequestHardwareStatus(); }
+function LCL_SyncFeedback(int $id): void { $GLOBALS['SIM']['instances'][$id]['object']->SyncFeedback(); }
+function LCL_PollExternalStatus(int $id): void { $GLOBALS['SIM']['instances'][$id]['object']->PollExternalStatus(); }
 
 function assertTrue(bool $v, string $m): void { if (!$v) { fwrite(STDERR, "FAIL: $m\n"); exit(1); } }
 
@@ -223,7 +229,7 @@ assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 68, 'GT8/LCN-Aender
 $forbidden = array_column($GLOBALS['SIM']['commands'], 0);
 assertTrue(!in_array('forbidden-level', $forbidden, true), 'LCN_SetIntensity darf nicht aufgerufen werden');
 assertTrue(!in_array('forbidden-requestAction', $forbidden, true), 'Native Variable RequestAction darf nicht aufgerufen werden');
-assertTrue(!in_array('request-status', $forbidden, true), 'LCN_RequestStatus darf nicht automatisch aufgerufen werden');
+assertTrue(($GLOBALS['SIM']['timers'][1000]['ExternalStatusPoll']['interval'] ?? 0) === 3000, 'Externe Statusabsicherung muss mit 3000 ms aktiv sein');
 $beforeRequest = count($GLOBALS['SIM']['commands']);
 $light->RequestOutputStatus();
 assertTrue(count($GLOBALS['SIM']['commands']) === $beforeRequest + 1, 'Manuelle Statusabfrage muss genau einen LCN_RequestStatus senden');
@@ -338,6 +344,18 @@ $light->SetTestProperty('Dimmable', true);
 $light->ApplyChanges();
 assertTrue($light->GetBrightnessVariableID() > 0, 'Dimmbar muss Helligkeitsvariable anlegen');
 assertTrue($light->GetIDForIdent('DimmerVisible') > 0, 'Dimmbar muss Dimmen-Schalter anlegen');
+
+// Regression 0.5.14: if spontaneous GT8 feedback is missing, the elected master
+// must request every unique LCN module and then explicitly re-read native Intensity.
+// At this point only light #1000 is fully configured for polling among the existing
+// valid lights on send module #200 (spot #1010 uses the same module, so it must be deduped).
+$GLOBALS['SIM']['variables'][301]['value'] = 84;
+$beforePoll = count($GLOBALS['SIM']['commands']);
+$light->PollExternalStatus();
+$pollCommands = array_slice($GLOBALS['SIM']['commands'], $beforePoll);
+$request200 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',200]));
+assertTrue(count($request200) === 1, 'Polling muss dasselbe LCN-Modul pro Zyklus genau einmal abfragen');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 84, 'Polling muss extern geänderte native Intensity auch ohne VM_UPDATE übernehmen');
 
 // Group regression with two members: first visual press always ON, second OFF.
 // Member 1 starts ON; member 2 starts OFF. The first group press may therefore

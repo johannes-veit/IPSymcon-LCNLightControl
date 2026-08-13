@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.13', 'Bibliotheksversion muss 0.5.13 sein');
+check(($library['version'] ?? null) === '0.5.14', 'Bibliotheksversion muss 0.5.14 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -40,8 +40,12 @@ check(!str_contains($light, 'RequestAction($intensityVariable'), 'LCNLight darf 
 check(str_contains($light, "LCN_SendCommand(\$sendModule, \$function, \$data)"), 'Direkter PCK-Dimmpfad fehlt');
 check(str_contains($light, "sprintf('DI%03d000'"), 'PCK 0..100% ohne Modul-Rampenparameter fehlt');
 check(str_contains($light, 'LCN_RequestStatus($sendModule)'), 'Manuelle LCN_RequestStatus-Abfrage fehlt');
-check(!str_contains($light, 'RegisterTimer('), 'LCNLight darf keine periodischen Timer verwenden');
-check(!str_contains($light, 'IPS_GetInstanceListByModuleID'), 'Automatische globale LCN-Rückmeldesuche muss entfernt sein');
+check(str_contains($light, "RegisterTimer('ExternalStatusPoll'"), 'LCNLight muss zentralen Fallback-Timer für externe LCN-Statusabfragen registrieren');
+check(str_contains($light, 'EXTERNAL_STATUS_POLL_MS = 3000'), 'Externe Statusabsicherung muss auf 3000 ms eingestellt sein');
+check(str_contains($light, 'IsPollingMaster'), 'Polling muss genau einen dynamischen Master verwenden');
+check(str_contains($light, 'array_keys($sendModules)'), 'Polling muss LCN-Sendemodule deduplizieren');
+check(str_contains($light, 'IPS_GetInstanceListByModuleID(self::MODULE_ID)'), 'Polling-Master muss vorhandene LCNLight-Instanzen zentral ermitteln');
+check(!str_contains($light, 'FindNativeLCNOutputInstance'), 'Automatische globale Rückmeldesuche darf nicht wieder eingeführt werden');
 check(!str_contains($light, 'ResolveStatusVariable'), 'Zweite STATUS-Rückmeldung darf nicht mehr ausgewertet werden');
 check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
 check(str_contains($light, '$this->ApplyLocalDimmingState($visualLevel, $lcnLevel);'), 'Dimmer muss erfolgreichen visuellen Zielwert lokal spiegeln');

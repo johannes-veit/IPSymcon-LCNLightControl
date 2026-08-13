@@ -11,6 +11,13 @@ class LCNLight extends IPSModuleStrict
 
     private const MSG_VARIABLE_UPDATE = 10603; // VM_UPDATE
 
+    // Exactly one LCNLight instance acts as polling master. This is a fallback for
+    // installations where external GT8/LCN changes are not pushed into Symcon.
+    private const MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
+    private const EXTERNAL_STATUS_POLL_MS = 3000;
+    private const POLL_REQUEST_GAP_MS = 35;
+    private const POLL_SETTLE_MS = 250;
+
     // Native IP-Symcon "LCN Unit" instance.
     private const LCN_UNIT_MODULE_ID = '{2D871359-14D8-493F-9B01-26432E3A710F}';
 
@@ -22,6 +29,10 @@ class LCNLight extends IPSModuleStrict
     public function Create(): void
     {
         parent::Create();
+
+        // Timer is registered on every instance, but only the elected master performs
+        // bus requests. This keeps the fallback update-safe and avoids N× polling.
+        $this->RegisterTimer('ExternalStatusPoll', 0, 'LCL_PollExternalStatus($_IPS[\'TARGET\']);');
 
         $this->RegisterPropertyInteger('SendModule', 0);
         $this->RegisterPropertyString('Table', 'A');
@@ -167,6 +178,11 @@ class LCNLight extends IPSModuleStrict
 
         $this->UpdateSummary($intensityVariable);
         $this->UpdateModuleStatus($sendModule, $configuredFeedback, $intensityVariable);
+
+        // All instances keep the timer alive; PollExternalStatus() elects exactly one
+        // active master dynamically. If the master is deleted, the next-lowest light
+        // automatically takes over on the next timer tick.
+        $this->SetTimerInterval('ExternalStatusPoll', self::EXTERNAL_STATUS_POLL_MS);
 
         // On Apply, adopt an existing real LCN value once. Afterwards only actual
         // value CHANGES (VM_UPDATE Data[1] = true) may overwrite our local state.
@@ -358,7 +374,115 @@ class LCNLight extends IPSModuleStrict
         }
     }
 
-    /** Manual diagnostic query only; never called periodically or after every command. */
+    /**
+     * Bus-protected fallback for external GT8/LCN changes.
+     *
+     * PCHK is normally able to deliver output status changes automatically. In this
+     * installation the native Intensity variables do not reliably change after an
+     * external GT8 command, so one elected LCNLight instance periodically requests
+     * the status of every *unique* LCN module used by LCNLight instances. Afterwards
+     * every light re-reads its explicitly selected native Intensity variable.
+     *
+     * No additional Symcon variables are created. Multiple lights on the same LCN
+     * module cause only one LCN_RequestStatus() request per polling cycle.
+     */
+    public function PollExternalStatus(): void
+    {
+        if (!$this->IsPollingMaster()) {
+            return;
+        }
+
+        $lightIDs = $this->GetConfiguredLightInstanceIDs();
+        if ($lightIDs === []) {
+            return;
+        }
+
+        $sendModules = [];
+        foreach ($lightIDs as $lightID) {
+            try {
+                $sendModule = (int) IPS_GetProperty($lightID, 'SendModule');
+            } catch (Throwable) {
+                $sendModule = 0;
+            }
+            if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
+                $sendModules[$sendModule] = true;
+            }
+        }
+
+        foreach (array_keys($sendModules) as $sendModule) {
+            try {
+                LCN_RequestStatus((int) $sendModule);
+                $this->SendDebug('ExternalStatusPoll', sprintf('Statusabfrage LCN-Modul #%d', $sendModule), 0);
+            } catch (Throwable $e) {
+                $this->SendDebug('ExternalStatusPoll', sprintf('LCN-Modul #%d: %s', $sendModule, $e->getMessage()), 0);
+            }
+
+            if (count($sendModules) > 1 && function_exists('IPS_Sleep')) {
+                IPS_Sleep(self::POLL_REQUEST_GAP_MS);
+            }
+        }
+
+        // Give PCHK/Symcon a short moment to process the requested replies. MessageSink
+        // remains the fastest path; this explicit re-read is the fallback if no
+        // VM_UPDATE reaches the custom module.
+        if (function_exists('IPS_Sleep')) {
+            IPS_Sleep(self::POLL_SETTLE_MS);
+        }
+
+        foreach ($lightIDs as $lightID) {
+            try {
+                if ($lightID === $this->InstanceID) {
+                    $this->SyncFeedback();
+                } elseif (function_exists('LCL_SyncFeedback')) {
+                    LCL_SyncFeedback($lightID);
+                }
+            } catch (Throwable $e) {
+                $this->SendDebug('ExternalStatusPoll', sprintf('Sync #%d: %s', $lightID, $e->getMessage()), 0);
+            }
+        }
+    }
+
+    private function IsPollingMaster(): bool
+    {
+        $ids = $this->GetConfiguredLightInstanceIDs();
+        if ($ids === []) {
+            return false;
+        }
+        sort($ids, SORT_NUMERIC);
+        return (int) $ids[0] === $this->InstanceID;
+    }
+
+    /** @return int[] */
+    private function GetConfiguredLightInstanceIDs(): array
+    {
+        try {
+            $ids = IPS_GetInstanceListByModuleID(self::MODULE_ID);
+        } catch (Throwable) {
+            return [];
+        }
+
+        $result = [];
+        foreach ($ids as $id) {
+            $id = (int) $id;
+            if ($id <= 0 || !IPS_InstanceExists($id)) {
+                continue;
+            }
+
+            try {
+                $sendModule = (int) IPS_GetProperty($id, 'SendModule');
+                $feedback = (int) IPS_GetProperty($id, 'FeedbackVariable');
+            } catch (Throwable) {
+                continue;
+            }
+
+            if ($sendModule > 0 && IPS_InstanceExists($sendModule) && $feedback > 0 && IPS_VariableExists($feedback)) {
+                $result[] = $id;
+            }
+        }
+        return array_values(array_unique($result));
+    }
+
+    /** Manual diagnostic query for one selected LCN module. */
     public function RequestOutputStatus(): bool
     {
         $sendModule = $this->ReadPropertyInteger('SendModule');
