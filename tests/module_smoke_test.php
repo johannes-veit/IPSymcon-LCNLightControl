@@ -376,6 +376,8 @@ assertTrue(str_contains($groupTile, "sendAction('ToggleGroup', true)"), 'Gruppen
 
 $beforeGroupOn = count($GLOBALS['SIM']['commands']);
 $group->ToggleGroup();
+$groupFeedback = json_decode($group->lastVisualization, true);
+assertTrue((int) ($groupFeedback['feedbackSerial'] ?? 0) === 1, 'Erster Gruppendruck muss FeedbackSerial erhöhen');
 assertTrue(count($GLOBALS['SIM']['commands']) === $beforeGroupOn + 1, 'Erster Gruppendruck EIN darf nur das noch ausgeschaltete Licht schalten');
 assertTrue(end($GLOBALS['SIM']['commands']) === ['send',201,'TS','K---00010000'], 'Erster Gruppendruck muss das ausgeschaltete A4-Licht per Memory-Kurz einschalten');
 assertTrue($light->GetPowerState() === 1 && $light2->GetPowerState() === 1, 'Nach erstem Gruppendruck müssen alle Mitglieder EIN sein');
@@ -400,8 +402,22 @@ $cmd->Create();
 $cmd->SetTestProperty('SendModule', 200);
 $cmd->SetTestProperty('Table', 'D');
 $cmd->SetTestProperty('Key', 4);
+$cmd->SetTestProperty('Members', json_encode([['InstanceID'=>1000], ['InstanceID'=>1003]]));
 $cmd->ApplyChanges();
+$cmdTile = $cmd->GetVisualizationTile();
+assertTrue(str_contains($cmdTile, 'EG Wohnen Kamin'), 'LCNCommand muss ausgewähltes Licht 1 in der Statusliste anzeigen');
+assertTrue(str_contains($cmdTile, 'EG Flur'), 'LCNCommand muss ausgewähltes Licht 2 in der Statusliste anzeigen');
+$beforeCmd = count($GLOBALS['SIM']['commands']);
 $cmd->Trigger();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeCmd + 1, 'LCNCommand muss pro Druck genau einen Tastentelegramm senden');
 assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'TS','---K00010000'], 'LCNCommand D4 falsch');
+$cmdFeedback = json_decode($cmd->lastVisualization, true);
+assertTrue((int) ($cmdFeedback['feedbackSerial'] ?? 0) === 1, 'LCNCommand muss nach erfolgreichem Befehl FeedbackSerial erhöhen');
+assertTrue(count($cmdFeedback['members'] ?? []) === 2, 'LCNCommand muss zwei Lichtstatus an die Visualisierung liefern');
+$cmd->Trigger();
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeCmd + 2, 'Zweiter LCNCommand-Druck muss denselben Befehl erneut senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',200,'TS','---K00010000'], 'Zweiter LCNCommand-Druck muss identisch bleiben');
+$cmdFeedback2 = json_decode($cmd->lastVisualization, true);
+assertTrue((int) ($cmdFeedback2['feedbackSerial'] ?? 0) === 2, 'Zweiter LCNCommand-Druck muss Feedback erneut auslösen');
 
 echo "Module smoke tests OK\n";

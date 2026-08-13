@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.11', 'Bibliotheksversion muss 0.5.11 sein');
+check(($library['version'] ?? null) === '0.5.12', 'Bibliotheksversion muss 0.5.12 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -90,6 +90,32 @@ check(str_contains($groupHtml, 'max-height: none'), 'Mitgliederliste muss ohne H
 check(str_contains($groupHtml, 'height: auto'), 'Gruppenkachel muss in der Höhe mit der Mitgliederliste wachsen können');
 check(str_contains($html, "glow = dimmable ? (0.24 + 0.72 * (level / 100)) : 0.96;"), 'Nicht dimmbares EIN muss vollen 100%-Lichtkranz verwenden');
 
+// 0.5.12: LCN Befehl bleibt zustandsloser Rundtaster, erhält aber eine
+// optionale Statusliste und ein temporäres visuelles Sende-Feedback.
+$command = (string) file_get_contents($root . '/LCNCommand/module.php');
+$commandHtml = (string) file_get_contents($root . '/LCNCommand/module.html');
+$commandForm = (string) file_get_contents($root . '/LCNCommand/form.json');
+check($commandHtml !== '', 'LCNCommand module.html muss lesbar sein');
+check(str_contains($commandHtml, 'background: #00c7b0'), 'LCNCommand muss den grünen Symcon-Rundbutton verwenden');
+check(str_contains($commandHtml, 'width: 116px'), 'LCNCommand Rundbutton muss Desktop-Geometrie des Einzellichts verwenden');
+check(str_contains($commandHtml, "requestAction('Trigger', true)"), 'LCNCommand muss bei jedem Druck Trigger senden');
+check(!str_contains($commandHtml, 'class="halo"'), 'LCNCommand darf keinen Lichtkranz besitzen');
+check(!str_contains($commandHtml, 'aria-pressed'), 'LCNCommand darf keinen persistenten EIN/AUS-Zustand darstellen');
+check(str_contains($command, "RegisterPropertyString('Members', '[]')"), 'LCNCommand muss optionale Lichtliste konfigurieren können');
+check(str_contains($command, "LCL_GetStatusVariableID"), 'LCNCommand muss Statusvariablen der ausgewählten Lichter beobachten');
+check(str_contains($command, "'members' => \$this->GetMemberInfo()"), 'LCNCommand muss Mitgliederstatus an die Visualisierung liefern');
+check(str_contains($commandHtml, 'id="members"'), 'LCNCommand Visualisierung muss Statusliste enthalten');
+check(str_contains($commandHtml, "status.textContent = current === 1 ? 'AN' : (current === 0 ? 'AUS' : '?')"), 'LCNCommand Statusliste muss AN/AUS anzeigen');
+check(str_contains($commandHtml, 'Befehl gesendet'), 'LCNCommand Sende-Feedback fehlt');
+check(str_contains($commandHtml, '}, 3000);'), 'LCNCommand Sende-Feedback muss nach 3 Sekunden ausblenden');
+check(str_contains($command, "RegisterAttributeInteger('FeedbackSerial', 0)"), 'LCNCommand Feedback-Seriennummer fehlt');
+check(str_contains($commandForm, 'Anzuzeigende Lichter'), 'LCNCommand Formular muss Lichtauswahl für Statusanzeige enthalten');
+
+check(str_contains($group, "RegisterAttributeInteger('FeedbackSerial', 0)"), 'Lichtgruppe Feedback-Seriennummer fehlt');
+check(str_contains($group, 'AdvanceFeedbackSerial'), 'Lichtgruppe muss Sende-Feedback nach Betätigung auslösen');
+check(str_contains($groupHtml, 'Befehl gesendet'), 'Lichtgruppe Sende-Feedback fehlt');
+check(str_contains($groupHtml, '}, 3000);'), 'Lichtgruppe Sende-Feedback muss nach 3 Sekunden ausblenden');
+
 if ($errors !== []) {
     foreach ($errors as $error) {
         fwrite(STDERR, "FAIL: {$error}\n");
@@ -98,12 +124,3 @@ if ($errors !== []) {
 }
 
 echo "Repository integrity tests OK\n";
-
-// 0.5.11: LCN Befehl ist ein zustandsloser Rundtaster in Einzellicht-Geometrie.
-$commandHtml = file_get_contents(__DIR__ . '/../LCNCommand/module.html');
-check($commandHtml !== false, 'LCNCommand module.html muss lesbar sein');
-check(str_contains($commandHtml, 'background: #00c7b0'), 'LCNCommand muss den grünen Symcon-Rundbutton verwenden');
-check(str_contains($commandHtml, 'width: 116px'), 'LCNCommand Rundbutton muss Desktop-Geometrie des Einzellichts verwenden');
-check(str_contains($commandHtml, "requestAction('Trigger', true)"), 'LCNCommand muss bei jedem Druck Trigger senden');
-check(!str_contains($commandHtml, 'halo'), 'LCNCommand darf keinen Lichtkranz besitzen');
-check(!str_contains($commandHtml, 'aria-pressed'), 'LCNCommand darf keinen persistenten EIN/AUS-Zustand darstellen');

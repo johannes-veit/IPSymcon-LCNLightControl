@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.12
+- LCN Befehl: optionale Liste von LCN-Lichtinstanzen mit AN/AUS-Status in der Visualisierung
+- LCN Befehl: temporäres Feedback „Befehl gesendet“ für 3 Sekunden nach erfolgreichem Tastentelegramm
+- LCN Lichtgruppe: dasselbe temporäre Feedback nach Gruppenbetätigung, einschließlich Panikgruppe
+- Einzellicht unverändert gegenüber 0.5.11
+
+
 ## 0.5.11
 - LCN Befehl: großer grüner Rundtaster in gleicher Flucht wie Einzellichter
 - Zustandsloser Impuls: jeder Druck sendet denselben LCN-Kurzbefehl

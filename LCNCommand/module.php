@@ -6,7 +6,9 @@ class LCNCommand extends IPSModuleStrict
 {
     private const STATUS_ACTIVE = 102;
     private const STATUS_INACTIVE = 104;
+    private const MSG_VARIABLE_UPDATE = 10603;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
+    private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 
     public function Create(): void
     {
@@ -16,7 +18,57 @@ class LCNCommand extends IPSModuleStrict
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
 
+        // Optional: vorhandene LCN-Lichtinstanzen, deren Istzustand lediglich in
+        // der Befehlskachel angezeigt wird. Der Zentralbefehl selbst bleibt genau
+        // ein einzelner LCN-Tastendruck und steuert diese Instanzen nicht direkt.
+        $this->RegisterPropertyString('Members', '[]');
+
+        $this->RegisterAttributeString('ObservedStatusVariables', '[]');
+        $this->RegisterAttributeString('ObservedMemberInstances', '[]');
+        $this->RegisterAttributeInteger('FeedbackSerial', 0);
+
         $this->SetVisualizationType(1);
+    }
+
+    public function Migrate(string $JSONData): string
+    {
+        parent::Migrate($JSONData);
+
+        $data = json_decode($JSONData);
+        if (!is_object($data)) {
+            return '';
+        }
+        if (!isset($data->configuration) || !is_object($data->configuration)) {
+            $data->configuration = new stdClass();
+        }
+        if (!isset($data->attributes) || !is_object($data->attributes)) {
+            $data->attributes = new stdClass();
+        }
+
+        $changed = false;
+        if (!property_exists($data->configuration, 'Members')) {
+            $data->configuration->Members = '[]';
+            $changed = true;
+        }
+
+        $defaults = [
+            'ObservedStatusVariables' => '[]',
+            'ObservedMemberInstances' => '[]',
+            'FeedbackSerial' => 0
+        ];
+        foreach ($defaults as $name => $default) {
+            if (!property_exists($data->attributes, $name)) {
+                $data->attributes->{$name} = $default;
+                $changed = true;
+            }
+        }
+
+        if (!$changed) {
+            return '';
+        }
+
+        $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $encoded === false ? '' : $encoded;
     }
 
     public function ApplyChanges(): void
@@ -24,30 +76,68 @@ class LCNCommand extends IPSModuleStrict
         parent::ApplyChanges();
 
         $this->SetVisualizationType(1);
+        $this->DetachMessages();
         $this->ResetReferences();
-
-        try {
-            $this->UnregisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
-        } catch (Throwable) {
-            // Noch nicht registriert.
-        }
-        $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
 
         $sendModule = $this->ReadPropertyInteger('SendModule');
         if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
             $this->RegisterReference($sendModule);
         }
 
+        $members = $this->GetValidMemberIDs();
+        $observedStatus = [];
+        $observedMembers = [];
+
+        foreach ($members as $memberID) {
+            $this->RegisterReference($memberID);
+            $observedMembers[] = $memberID;
+            $this->RegisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
+
+            try {
+                $statusID = LCL_GetStatusVariableID($memberID);
+            } catch (Throwable $e) {
+                $this->SendDebug('ApplyChanges', sprintf('Status von Licht #%d nicht lesbar: %s', $memberID, $e->getMessage()), 0);
+                continue;
+            }
+
+            if ($statusID > 0 && IPS_VariableExists($statusID)) {
+                $observedStatus[] = $statusID;
+                $this->RegisterReference($statusID);
+                $this->RegisterMessage($statusID, self::MSG_VARIABLE_UPDATE);
+            }
+        }
+
+        $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
+        $this->WriteAttributeString('ObservedStatusVariables', $this->EncodeIDs($observedStatus));
+        $this->WriteAttributeString('ObservedMemberInstances', $this->EncodeIDs($observedMembers));
+
         $table = $this->NormalizeTable($this->ReadPropertyString('Table'));
         $key = $this->ReadPropertyInteger('Key');
-        $this->SetSummary($table . $key . ' · KURZ');
+        $summary = $table . $key . ' · KURZ';
+        if ($members !== []) {
+            $summary .= ' · ' . count($members) . ' Licht' . (count($members) === 1 ? '' : 'er');
+        }
+        $this->SetSummary($summary);
         $this->SetStatus($sendModule > 0 && IPS_InstanceExists($sendModule) ? self::STATUS_ACTIVE : self::STATUS_INACTIVE);
         $this->RefreshVisualization();
     }
 
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
-        if ($Message === self::MSG_OBJECT_NAME_CHANGED && $SenderID === $this->InstanceID) {
+        if ($Message === self::MSG_OBJECT_NAME_CHANGED) {
+            $observedMembers = $this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances'));
+            if ($SenderID === $this->InstanceID || in_array($SenderID, $observedMembers, true)) {
+                $this->RefreshVisualization();
+            }
+            return;
+        }
+
+        if ($Message !== self::MSG_VARIABLE_UPDATE) {
+            return;
+        }
+
+        $observedStatus = $this->DecodeIDs($this->ReadAttributeString('ObservedStatusVariables'));
+        if (in_array($SenderID, $observedStatus, true)) {
             $this->RefreshVisualization();
         }
     }
@@ -60,7 +150,11 @@ class LCNCommand extends IPSModuleStrict
         $this->Trigger();
     }
 
-    /** Sendet genau einen virtuellen LCN-Kurzbefehl; keine Ausgangs- oder Statuslogik. */
+    /**
+     * Sendet genau einen virtuellen LCN-Kurzbefehl. Jeder Tastendruck erzeugt
+     * erneut denselben Impuls. Die optional ausgewählten Lichtinstanzen dienen
+     * ausschließlich der Statusanzeige in der Visualisierung.
+     */
     public function Trigger(): bool
     {
         $sendModule = $this->ReadPropertyInteger('SendModule');
@@ -79,9 +173,12 @@ class LCNCommand extends IPSModuleStrict
         $data = $this->BuildShortTSData($table, $key);
 
         try {
-            $result = LCN_SendCommand($sendModule, 'TS', $data);
+            $result = (bool) LCN_SendCommand($sendModule, 'TS', $data);
             $this->SendDebug('Trigger', sprintf('%s%d KURZ -> TS %s über #%d', $table, $key, $data, $sendModule), 0);
-            return (bool) $result;
+            if ($result) {
+                $this->SignalCommandSent();
+            }
+            return $result;
         } catch (Throwable $e) {
             $this->SendDebug('Trigger', 'Fehler: ' . $e->getMessage(), 0);
             return false;
@@ -90,7 +187,7 @@ class LCNCommand extends IPSModuleStrict
 
     public function GetVisualizationTile(): string
     {
-        $html = file_get_contents(__DIR__ . '/module.html');
+        $html = @file_get_contents(__DIR__ . '/module.html');
         if ($html === false) {
             return '<div>LCN Command: module.html konnte nicht geladen werden.</div>';
         }
@@ -106,12 +203,22 @@ class LCNCommand extends IPSModuleStrict
         return str_replace('%%INITIAL_DATA%%', $initial, $html);
     }
 
+    private function SignalCommandSent(): void
+    {
+        $serial = $this->ReadAttributeInteger('FeedbackSerial');
+        $serial = $serial >= PHP_INT_MAX - 1 ? 1 : $serial + 1;
+        $this->WriteAttributeInteger('FeedbackSerial', $serial);
+        $this->RefreshVisualization();
+    }
+
     private function BuildTileState(): array
     {
         return [
             'name' => IPS_GetName($this->InstanceID),
             'configured' => $this->ReadPropertyInteger('SendModule') > 0,
-            'key' => $this->NormalizeTable($this->ReadPropertyString('Table')) . $this->ReadPropertyInteger('Key')
+            'key' => $this->NormalizeTable($this->ReadPropertyString('Table')) . $this->ReadPropertyInteger('Key'),
+            'members' => $this->GetMemberInfo(),
+            'feedbackSerial' => $this->ReadAttributeInteger('FeedbackSerial')
         ];
     }
 
@@ -119,8 +226,71 @@ class LCNCommand extends IPSModuleStrict
     {
         $payload = json_encode($this->BuildTileState(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($payload !== false) {
-            $this->UpdateVisualizationValue($payload);
+            try {
+                $this->UpdateVisualizationValue($payload);
+            } catch (Throwable $e) {
+                $this->SendDebug('Visualisierung', 'UpdateVisualizationValue: ' . $e->getMessage(), 0);
+            }
         }
+    }
+
+    private function GetMemberIDs(): array
+    {
+        $rows = json_decode($this->ReadPropertyString('Members'), true);
+        if (!is_array($rows)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $id = (int) ($row['InstanceID'] ?? 0);
+            if ($id > 0 && IPS_InstanceExists($id)) {
+                $ids[] = $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    private function GetValidMemberIDs(): array
+    {
+        return array_values(array_filter(
+            $this->GetMemberIDs(),
+            fn (int $id): bool => $this->IsLCNLightInstance($id)
+        ));
+    }
+
+    private function GetMemberInfo(): array
+    {
+        $result = [];
+        foreach ($this->GetValidMemberIDs() as $memberID) {
+            $state = -1;
+            try {
+                $state = (int) LCL_GetPowerState($memberID);
+            } catch (Throwable $e) {
+                $this->SendDebug('GetMemberInfo', sprintf('Licht #%d: %s', $memberID, $e->getMessage()), 0);
+            }
+
+            $result[] = [
+                'id' => $memberID,
+                'name' => IPS_GetName($memberID),
+                'state' => in_array($state, [-1, 0, 1], true) ? $state : -1
+            ];
+        }
+        return $result;
+    }
+
+    private function IsLCNLightInstance(int $InstanceID): bool
+    {
+        if ($InstanceID <= 0 || !IPS_InstanceExists($InstanceID)) {
+            return false;
+        }
+
+        $instance = IPS_GetInstance($InstanceID);
+        return strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? '')) === self::LIGHT_MODULE_ID;
     }
 
     private function BuildShortTSData(string $Table, int $Key): string
@@ -144,6 +314,34 @@ class LCNCommand extends IPSModuleStrict
         return in_array($table, ['A', 'B', 'C', 'D'], true) ? $table : 'A';
     }
 
+    private function DetachMessages(): void
+    {
+        foreach ($this->DecodeIDs($this->ReadAttributeString('ObservedStatusVariables')) as $variableID) {
+            try {
+                $this->UnregisterMessage($variableID, self::MSG_VARIABLE_UPDATE);
+            } catch (Throwable) {
+                // Bereits entfernt.
+            }
+        }
+
+        foreach ($this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances')) as $memberID) {
+            try {
+                $this->UnregisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
+            } catch (Throwable) {
+                // Bereits entfernt.
+            }
+        }
+
+        try {
+            $this->UnregisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
+        } catch (Throwable) {
+            // Noch nicht registriert.
+        }
+
+        $this->WriteAttributeString('ObservedStatusVariables', '[]');
+        $this->WriteAttributeString('ObservedMemberInstances', '[]');
+    }
+
     private function ResetReferences(): void
     {
         foreach ($this->GetReferenceList() as $referenceID) {
@@ -153,5 +351,22 @@ class LCNCommand extends IPSModuleStrict
                 // Referenz bereits entfernt.
             }
         }
+    }
+
+    private function EncodeIDs(array $IDs): string
+    {
+        $ids = array_values(array_unique(array_map('intval', $IDs)));
+        $encoded = json_encode($ids);
+        return $encoded === false ? '[]' : $encoded;
+    }
+
+    private function DecodeIDs(string $JSON): array
+    {
+        $decoded = json_decode($JSON, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', $decoded), static fn (int $id): bool => $id > 0)));
     }
 }

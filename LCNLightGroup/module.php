@@ -28,6 +28,7 @@ class LCNLightGroup extends IPSModuleStrict
         // Die Gruppenbedienung ist absichtlich unabhängig vom momentanen Mischzustand:
         // erster Druck = alle EIN, danach AUS, EIN, AUS ...
         $this->RegisterAttributeBoolean('NextCommandOn', true);
+        $this->RegisterAttributeInteger('FeedbackSerial', 0);
 
         $this->EnsureVariables();
         $this->SetVisualizationType(1);
@@ -51,7 +52,8 @@ class LCNLightGroup extends IPSModuleStrict
             'ObservedStatusVariables' => '[]',
             'ObservedMemberInstances' => '[]',
             // Bestehende Gruppen starten nach dem Update bewusst wieder mit EIN.
-            'NextCommandOn' => true
+            'NextCommandOn' => true,
+            'FeedbackSerial' => 0
         ];
 
         foreach ($defaults as $name => $default) {
@@ -239,6 +241,10 @@ class LCNLightGroup extends IPSModuleStrict
         // nach AUS wieder EIN. Auch bereits passende Mitglieder zählen zur Gruppenaktion.
         $this->WriteAttributeBoolean('NextCommandOn', !$State);
 
+        // Visuelles Impulsfeedback: jeder gültige Gruppen-Tastendruck erhält eine
+        // neue Seriennummer. Die Kachel blendet daraufhin für 3 s 'Befehl gesendet' ein.
+        $this->AdvanceFeedbackSerial();
+
         // Einzellicht-Instanzen spiegeln erfolgreiche Befehle sofort lokal. Dadurch kann
         // die Mitgliederliste direkt aktualisiert werden, ohne einen zusätzlichen Bus-Read.
         $this->Refresh();
@@ -378,10 +384,19 @@ class LCNLightGroup extends IPSModuleStrict
             'nextCommandOn' => $this->ReadAttributeBoolean('NextCommandOn'),
             'members' => $members,
             'canControl' => count($members) > 0,
+            'feedbackSerial' => $this->ReadAttributeInteger('FeedbackSerial'),
             // Reine Darstellungskennzeichnung: Enthält der Instanzname "panik",
             // wird nur der große Gruppen-Powerbutton rot dargestellt.
             'isPanic' => stripos(IPS_GetName($this->InstanceID), 'panik') !== false
         ];
+    }
+
+
+    private function AdvanceFeedbackSerial(): void
+    {
+        $serial = $this->ReadAttributeInteger('FeedbackSerial');
+        $serial = $serial >= PHP_INT_MAX - 1 ? 1 : $serial + 1;
+        $this->WriteAttributeInteger('FeedbackSerial', $serial);
     }
 
     private function RefreshVisualization(): void

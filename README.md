@@ -1,16 +1,9 @@
-# LCN Light Control 0.5.11
+# IPSymcon LCN Light Control 0.5.12
 
-## Änderung gegenüber 0.5.10
+Gesamtbibliothek mit allen drei Modulen:
 
-- **LCN Befehl** verwendet in der Visualisierung jetzt denselben großen grünen Rundbutton und dieselbe Position wie ein Einzellicht.
-- Die Instanz ist ein reiner **Impulstaster ohne Zustand**: kein Lichtkranz, kein Umschalten, keine Statusvariable.
-- Jeder Tastendruck sendet erneut exakt denselben konfigurierten LCN-Kurzbefehl, z. B. für `Zentral AUS`.
-- Einzellicht- und Lichtgruppenlogik aus 0.5.10 wurden nicht verändert.
+- **LCN Licht** – unverändert gegenüber 0.5.11.
+- **LCN Lichtgruppe** – zusätzlich 3 Sekunden sichtbares Feedback **„Befehl gesendet“** nach Gruppenbetätigung.
+- **LCN Befehl** – optional auswählbare LCN-Lichtinstanzen werden mit aktuellem **AN/AUS**-Status in der Kachel aufgelistet; nach erfolgreichem Impuls erscheint 3 Sekunden **„Befehl gesendet“**.
 
-# IPSymcon LCN Light Control 0.5.10
-
-Änderung gegenüber 0.5.9:
-
-- Lichtgruppen, deren Instanzname `panik` enthält (Groß-/Kleinschreibung egal), erhalten einen gedämpft roten Powerbutton.
-- Alle anderen Lichtgruppen behalten den bisherigen grünen/türkisen Powerbutton.
-- Nur die Farbe des Gruppen-Powerbuttons ändert sich; Schaltlogik, Lichtkranz, Mitgliederstatus und Einzellichter bleiben unverändert.
+Der Zentralbefehl bleibt zustandslos: jeder Druck sendet erneut exakt denselben konfigurierten LCN-Kurzbefehl. Die ausgewählten Lichter der Statusliste werden vom Modul nicht direkt geschaltet.

@@ -106,6 +106,27 @@
         .power:disabled { opacity: .45; cursor: default; }
         .power i { font-size: 54px; }
 
+
+        .sent-feedback {
+            position: absolute;
+            left: 50%;
+            top: 80%;
+            transform: translate(-50%, -50%);
+            padding: 6px 12px;
+            border: 1px solid rgba(127,127,127,.28);
+            border-radius: 9px;
+            background: rgba(127,127,127,.16);
+            font-size: 12px;
+            line-height: 1.2;
+            white-space: nowrap;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity .16s ease;
+            pointer-events: none;
+            z-index: 4;
+        }
+        .sent-feedback.visible { opacity: .88; visibility: visible; }
+
         .members-wrap {
             width: 100%;
             max-width: 650px;
@@ -176,6 +197,7 @@
             .reserved-right { width: 66px; height: 44px; }
             .power { width: 94px; height: 94px; border-radius: 47px; }
             .power i { font-size: 44px; }
+            .sent-feedback { top: 79%; font-size: 11px; padding: 5px 10px; }
             .members-wrap {
                 padding: 0 76px 2px 9px;
             }
@@ -207,6 +229,7 @@
             <button id="powerButton" class="power" type="button" aria-label="Lichtgruppe schalten" title="Lichtgruppe schalten">
                 <i class="fa-light fa-power-off"></i>
             </button>
+            <div id="sentFeedback" class="sent-feedback">Befehl gesendet</div>
         </div>
         <div class="reserved-right" aria-hidden="true"></div>
     </div>
@@ -222,6 +245,20 @@
     var halo = document.getElementById('halo');
     var powerButton = document.getElementById('powerButton');
     var members = document.getElementById('members');
+    var sentFeedback = document.getElementById('sentFeedback');
+    var lastFeedbackSerial = Number(state.feedbackSerial || 0);
+    var feedbackTimer = null;
+
+    function showSentFeedback() {
+        if (feedbackTimer !== null) {
+            clearTimeout(feedbackTimer);
+        }
+        sentFeedback.classList.add('visible');
+        feedbackTimer = setTimeout(function () {
+            sentFeedback.classList.remove('visible');
+            feedbackTimer = null;
+        }, 3000);
+    }
 
     function renderMembers(list) {
         while (members.firstChild) {
@@ -287,6 +324,12 @@
         halo.style.opacity = String(glow);
 
         renderMembers(state.members || []);
+
+        var newSerial = Number(state.feedbackSerial || 0);
+        if (newSerial !== lastFeedbackSerial) {
+            lastFeedbackSerial = newSerial;
+            showSentFeedback();
+        }
     }
 
     function sendAction(ident, value) {

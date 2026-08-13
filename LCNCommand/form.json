@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "Universeller LCN-Zentralbefehl ohne Ausgang und ohne Statusvariable. Geeignet z. B. für ein bereits in LCN-Pro programmiertes 'Zentral AUS'."
+      "caption": "Universeller LCN-Zentralbefehl ohne Ausgang und ohne eigene Statusvariable. Geeignet z. B. für ein bereits in LCN-Pro programmiertes 'Zentral AUS'."
     },
     {
       "type": "SelectInstance",
@@ -29,6 +29,36 @@
           "caption": "Taste",
           "minimum": 1,
           "maximum": 8
+        }
+      ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Statusanzeige in der Visualisierung",
+      "expanded": true,
+      "items": [
+        {
+          "type": "Label",
+          "caption": "Optional können vorhandene 'LCN Licht'-Instanzen ausgewählt werden. Diese werden vom Zentralbefehl nicht direkt geschaltet; ihr aktueller AN/AUS-Status wird lediglich in der Kachel aufgelistet."
+        },
+        {
+          "type": "List",
+          "name": "Members",
+          "caption": "Anzuzeigende Lichter",
+          "rowCount": 8,
+          "add": true,
+          "delete": true,
+          "columns": [
+            {
+              "caption": "LCN Licht-Instanz",
+              "name": "InstanceID",
+              "width": "auto",
+              "add": 0,
+              "edit": {
+                "type": "SelectInstance"
+              }
+            }
+          ]
         }
       ]
     }
