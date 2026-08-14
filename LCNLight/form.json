@@ -34,10 +34,22 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {"caption": "A", "value": "A"},
-                {"caption": "B", "value": "B"},
-                {"caption": "C", "value": "C"},
-                {"caption": "D", "value": "D"}
+                {
+                  "caption": "A",
+                  "value": "A"
+                },
+                {
+                  "caption": "B",
+                  "value": "B"
+                },
+                {
+                  "caption": "C",
+                  "value": "C"
+                },
+                {
+                  "caption": "D",
+                  "value": "D"
+                }
               ]
             },
             {
@@ -120,7 +132,7 @@
           "type": "Label",
           "name": "RelayFeedbackHint",
           "visible": false,
-          "caption": "Sicherheitsprüfung: Die gewählte Relais-Statusvariable wird nur akzeptiert, wenn ihre native LCN-Unit technisch über ConnectionID mit genau dem gewählten LCN-Sendemodul verbunden ist. Damit werden falsche Splitterzuordnungen früh erkannt."
+          "caption": "Sicherheitsprüfung: Sendemodul und Aktormodul dürfen verschieden sein. Die gewählte Statusvariable muss zu einer nativen LCN-Relais-Unit gehören, die technisch über ConnectionID an einem gültigen LCN-Aktormodul hängt. Das Aktormodul wird für Statusabfragen automatisch aus der Rückmeldung ermittelt."
         }
       ]
     },
@@ -147,9 +159,25 @@
     }
   ],
   "status": [
-    {"code": 102, "icon": "active", "caption": "Aktiv"},
-    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
-    {"code": 201, "icon": "error", "caption": "LCN-Rückmeldung noch nicht ausgewählt"},
-    {"code": 202, "icon": "error", "caption": "Ausgewählte LCN-Rückmeldung ist ungültig oder technisch falsch zugeordnet"}
+    {
+      "code": 102,
+      "icon": "active",
+      "caption": "Aktiv"
+    },
+    {
+      "code": 104,
+      "icon": "inactive",
+      "caption": "LCN-Modul noch nicht zugeordnet"
+    },
+    {
+      "code": 201,
+      "icon": "error",
+      "caption": "LCN-Rückmeldung noch nicht ausgewählt"
+    },
+    {
+      "code": 202,
+      "icon": "error",
+      "caption": "Ausgewählte LCN-Rückmeldung ist ungültig oder technisch falsch zugeordnet"
+    }
   ]
 }

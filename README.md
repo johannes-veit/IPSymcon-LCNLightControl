@@ -1,25 +1,11 @@
-# IPSymcon LCN Light Control 0.6.0
+# IPSymcon LCN Light Control 0.6.1
 
-Vollständige IP-Symcon-Bibliothek mit:
-
-- **LCN Licht**: Einzellicht über LCN-Tastenbefehl
-  - Aktortyp **LCN-Ausgang**: bestehende Funktion, optional dimmbar
-  - Aktortyp **LCN-Relais (SR6/R6H/R2H)**: nur EIN/AUS, Status über native Relais-Rückmeldung
-- **LCN Lichtgruppe**
-- **LCN Befehl**
-
-## Update-Sicherheit
-
-Bestehende LCN-Lichtinstanzen werden durch das Update nicht auf den Relaismodus umgestellt. Der neue Property `ControlType` wird bei alten Instanzen auf `LCN-Ausgang` migriert. Bibliotheks- und Modul-GUIDs sowie Prefixe bleiben unverändert.
+Vollständige IP-Symcon-Bibliothek mit LCN Licht, LCN Lichtgruppe und LCN Befehl.
 
 ## Relaismodus
 
-1. LCN-Sendemodul wählen.
-2. Aktortyp `LCN-Relais – SR6 / R6H / R2H, nur EIN/AUS` wählen.
-3. Tastentabelle und Taste wie bisher festlegen.
-4. Native boolesche Statusvariable des betreffenden LCN-Relais auswählen.
-5. Kein Ausgang und keine Dimmparameter erforderlich.
+Der LCN-Kurzbefehl kann von einem Sendemodul (z. B. M111/A3) an ein anderes LCN-Modul mit SR6/R6H/R2H-Relais (z. B. M194/Relais 1) gesendet werden. Die native boolesche Statusvariable dieses Relais wird als Rückmeldung gewählt. Sendemodul und Aktormodul müssen nicht identisch sein.
 
-Das Modul sendet zum Schalten weiterhin nur den LCN-KURZ-Tastenbefehl. Die Relais-Statusvariable dient ausschließlich als reale Rückmeldung. Externe GT8-/LCN-Umschaltungen werden über VM_UPDATE und die vorhandene Statusabsicherung übernommen.
+Die Rückmeldung wird technisch validiert: native LCN-Unit -> ConnectionID -> gültiges LCN-Aktormodul. Statusabfragen werden automatisch an das tatsächliche Aktormodul gesendet.
 
-Die Relais-Rückmeldung wird technisch validiert: Die native LCN-Unit muss über `ConnectionID` mit genau dem gewählten LCN-Sendemodul verbunden sein.
+Bestehende Ausgangsinstanzen werden durch das Update nicht in den Relaismodus migriert.

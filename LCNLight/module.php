@@ -18,8 +18,9 @@ class LCNLight extends IPSModuleStrict
     private const POLL_REQUEST_GAP_MS = 35;
     private const POLL_SETTLE_MS = 250;
 
-    // Native IP-Symcon "LCN Unit" instance.
+    // Native IP-Symcon LCN instances.
     private const LCN_UNIT_MODULE_ID = '{2D871359-14D8-493F-9B01-26432E3A710F}';
+    private const LCN_MODULE_MODULE_ID = '{0E31FED6-E465-4621-95D4-AAF2683C41EC}';
 
     // Aktortypen. Bestehende Instanzen bleiben standardmäßig im Ausgangsmodus.
     private const CONTROL_TYPE_OUTPUT = 0;
@@ -440,27 +441,33 @@ class LCNLight extends IPSModuleStrict
             return;
         }
 
-        $sendModules = [];
+        $statusModules = [];
         foreach ($lightIDs as $lightID) {
             try {
-                $sendModule = (int) IPS_GetProperty($lightID, 'SendModule');
+                $controlType = (int) IPS_GetProperty($lightID, 'ControlType');
+                if ($controlType === self::CONTROL_TYPE_RELAY) {
+                    $relayVariable = (int) IPS_GetProperty($lightID, 'RelayFeedbackVariable');
+                    $statusModule = $this->GetRelayActorModuleID($relayVariable);
+                } else {
+                    $statusModule = (int) IPS_GetProperty($lightID, 'SendModule');
+                }
             } catch (Throwable) {
-                $sendModule = 0;
+                $statusModule = 0;
             }
-            if ($sendModule > 0 && IPS_InstanceExists($sendModule)) {
-                $sendModules[$sendModule] = true;
+            if ($statusModule > 0 && IPS_InstanceExists($statusModule)) {
+                $statusModules[$statusModule] = true;
             }
         }
 
-        foreach (array_keys($sendModules) as $sendModule) {
+        foreach (array_keys($statusModules) as $statusModule) {
             try {
-                LCN_RequestStatus((int) $sendModule);
-                $this->SendDebug('ExternalStatusPoll', sprintf('Statusabfrage LCN-Modul #%d', $sendModule), 0);
+                LCN_RequestStatus((int) $statusModule);
+                $this->SendDebug('ExternalStatusPoll', sprintf('Statusabfrage LCN-Aktormodul #%d', $statusModule), 0);
             } catch (Throwable $e) {
-                $this->SendDebug('ExternalStatusPoll', sprintf('LCN-Modul #%d: %s', $sendModule, $e->getMessage()), 0);
+                $this->SendDebug('ExternalStatusPoll', sprintf('LCN-Aktormodul #%d: %s', $statusModule, $e->getMessage()), 0);
             }
 
-            if (count($sendModules) > 1 && function_exists('IPS_Sleep')) {
+            if (count($statusModules) > 1 && function_exists('IPS_Sleep')) {
                 IPS_Sleep(self::POLL_REQUEST_GAP_MS);
             }
         }
@@ -528,17 +535,20 @@ class LCNLight extends IPSModuleStrict
         return array_values(array_unique($result));
     }
 
-    /** Manual diagnostic query for one selected LCN module. */
+    /** Manual diagnostic query for the module that actually owns the feedback. */
     public function RequestOutputStatus(): bool
     {
-        $sendModule = $this->ReadPropertyInteger('SendModule');
-        if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
+        $statusModule = $this->GetControlType() === self::CONTROL_TYPE_RELAY
+            ? $this->GetRelayActorModuleID()
+            : $this->ReadPropertyInteger('SendModule');
+
+        if ($statusModule <= 0 || !IPS_InstanceExists($statusModule)) {
             return false;
         }
 
         try {
-            $result = LCN_RequestStatus($sendModule);
-            $this->SendDebug('RequestOutputStatus', sprintf('LCN_RequestStatus über Modul #%d', $sendModule), 0);
+            $result = LCN_RequestStatus($statusModule);
+            $this->SendDebug('RequestOutputStatus', sprintf('LCN_RequestStatus über Aktormodul #%d', $statusModule), 0);
             return (bool) $result;
         } catch (Throwable $e) {
             $this->SendDebug('RequestOutputStatus', 'Fehler: ' . $e->getMessage(), 0);
@@ -1075,7 +1085,9 @@ class LCNLight extends IPSModuleStrict
 
     /**
      * Relaismodus: exakt die manuell gewählte native boolesche LCN-Statusvariable.
-     * Zusätzlich wird die technische Parent-Verbindung zum gewählten Sendemodul geprüft.
+     * Sendemodul und Aktormodul dürfen bewusst verschieden sein (z. B. M111/A3
+     * sendet auf M194/Relais 1). Geprüft wird deshalb die technische Integrität
+     * der gewählten Relais-Unit selbst, nicht die Gleichheit mit dem Sendemodul.
      */
     private function ResolveRelayStatusVariable(): int
     {
@@ -1101,14 +1113,21 @@ class LCNLight extends IPSModuleStrict
         }
 
         try {
-            $instance = IPS_GetInstance($parentID);
+            $unitInstance = IPS_GetInstance($parentID);
+            $unitModuleID = strtoupper((string) ($unitInstance['ModuleInfo']['ModuleID'] ?? ''));
+            if ($unitModuleID !== self::LCN_UNIT_MODULE_ID) {
+                return false;
+            }
 
-            // Wichtigste Diagnose gegen die bereits bekannte Fehlerklasse:
-            // Die native Relaisinstanz muss technisch am exakt gewählten LCN-Modul hängen.
-            // Auf undokumentierte interne Unit-Typnummern wird absichtlich NICHT geprüft,
-            // damit SR6/R6H/R2H-Varianten in unterschiedlichen Symcon-Ständen kompatibel bleiben.
-            $sendModule = $this->ReadPropertyInteger('SendModule');
-            if ($sendModule > 0 && (int) ($instance['ConnectionID'] ?? 0) !== $sendModule) {
+            // Die native Relais-Unit muss technisch an irgendeinem echten LCN-Modul
+            // hängen. Dieses Aktormodul darf ausdrücklich vom Sendemodul abweichen.
+            $actorModule = (int) ($unitInstance['ConnectionID'] ?? 0);
+            if ($actorModule <= 0 || !IPS_InstanceExists($actorModule)) {
+                return false;
+            }
+            $actorInstance = IPS_GetInstance($actorModule);
+            $actorModuleID = strtoupper((string) ($actorInstance['ModuleInfo']['ModuleID'] ?? ''));
+            if ($actorModuleID !== self::LCN_MODULE_MODULE_ID) {
                 return false;
             }
         } catch (Throwable) {
@@ -1118,6 +1137,36 @@ class LCNLight extends IPSModuleStrict
         $ident = strtolower((string) ($object['ObjectIdent'] ?? ''));
         $name = strtolower((string) ($object['ObjectName'] ?? ''));
         return $ident === 'status' || str_contains($name, 'status') || str_contains($name, 'relais');
+    }
+
+    /** Liefert im Relaismodus das tatsächliche LCN-Aktormodul der Statusvariable. */
+    private function GetRelayActorModuleID(int $VariableID = 0): int
+    {
+        $variableID = $VariableID > 0 ? $VariableID : $this->ReadPropertyInteger('RelayFeedbackVariable');
+        if ($variableID <= 0 || !IPS_VariableExists($variableID)) {
+            return 0;
+        }
+        try {
+            $object = IPS_GetObject($variableID);
+            $unitID = (int) ($object['ParentID'] ?? 0);
+            if ($unitID <= 0 || !IPS_InstanceExists($unitID)) {
+                return 0;
+            }
+            $unit = IPS_GetInstance($unitID);
+            if (strtoupper((string) ($unit['ModuleInfo']['ModuleID'] ?? '')) !== self::LCN_UNIT_MODULE_ID) {
+                return 0;
+            }
+            $actorModule = (int) ($unit['ConnectionID'] ?? 0);
+            if ($actorModule <= 0 || !IPS_InstanceExists($actorModule)) {
+                return 0;
+            }
+            $actor = IPS_GetInstance($actorModule);
+            return strtoupper((string) ($actor['ModuleInfo']['ModuleID'] ?? '')) === self::LCN_MODULE_MODULE_ID
+                ? $actorModule
+                : 0;
+        } catch (Throwable) {
+            return 0;
+        }
     }
 
     /** Dynamische Konfigurationsansicht beim Umschalten zwischen Ausgang und Relais. */
@@ -1401,6 +1450,19 @@ class LCNLight extends IPSModuleStrict
             }
             $instance = IPS_GetInstance($parentID);
             $actual = (int) ($instance['ConnectionID'] ?? 0);
+
+            if ($this->GetControlType() === self::CONTROL_TYPE_RELAY) {
+                // Im Relaismodus ist ein anderes Aktormodul ausdrücklich erlaubt.
+                if ($actual <= 0 || !IPS_InstanceExists($actual)) {
+                    return ' · ⚠ Aktormodul fehlt';
+                }
+                $actor = IPS_GetInstance($actual);
+                if (strtoupper((string) ($actor['ModuleInfo']['ModuleID'] ?? '')) !== self::LCN_MODULE_MODULE_ID) {
+                    return sprintf(' · ⚠ ConnectionID #%d ist kein LCN-Modul', $actual);
+                }
+                return '';
+            }
+
             $expected = $this->ReadPropertyInteger('SendModule');
             if ($expected > 0 && $actual !== $expected) {
                 return sprintf(' · ⚠ ConnectionID #%d ≠ LCN-Modul #%d', $actual, $expected);
@@ -1426,6 +1488,10 @@ class LCNLight extends IPSModuleStrict
                     } catch (Throwable) {}
                 }
                 $summary .= $channelText . ' · STATUS #' . $FeedbackVariable;
+                $actorModule = $this->GetRelayActorModuleID($FeedbackVariable);
+                if ($actorModule > 0) {
+                    $summary .= ' · Aktor #' . $actorModule;
+                }
                 $summary .= $this->GetFeedbackConnectionWarning($FeedbackVariable);
             } else {
                 $configured = $this->ReadPropertyInteger('RelayFeedbackVariable');

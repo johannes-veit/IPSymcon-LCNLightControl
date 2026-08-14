@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1
+- Relaismodus: Sendemodul und Aktormodul dürfen verschieden sein (z. B. M111/A3 -> M194/Relais 1).
+- Relais-Rückmeldung validiert jetzt die native LCN-Unit und deren tatsächliches Aktormodul statt Gleichheit mit dem Sendemodul.
+- Polling und manuelle Statusabfrage fragen im Relaismodus das tatsächliche Aktormodul ab.
+- Bestehender Ausgangsmodus sowie Lichtgruppe und LCN-Befehl unverändert.
+
+# Changelog
+
 ## 0.6.0
 - LCN Licht um zweiten Aktortyp **LCN-Relais (SR6/R6H/R2H)** erweitert.
 - Bestehende Instanzen bleiben automatisch im bisherigen Aktortyp **LCN-Ausgang**; GUIDs, Prefixe und vorhandene Properties bleiben erhalten.

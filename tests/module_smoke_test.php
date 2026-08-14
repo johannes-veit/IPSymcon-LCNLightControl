@@ -369,12 +369,14 @@ assertTrue($light->GetBrightnessVariableID() > 0, 'Dimmbar muss Helligkeitsvaria
 assertTrue($light->GetIDForIdent('DimmerVisible') > 0, 'Dimmbar muss Dimmen-Schalter anlegen');
 
 
-// 0.6.0: LCN relay light (SR6/R6H/R2H) without electronic output.
-$GLOBALS['SIM']['instances'][202] = ['name'=>'M41 Relay','moduleID'=>'{LCN-MODULE}'];
+// 0.6.1: LCN relay light with intentionally different send and actor modules.
+// Example pattern: M111/A3 sends a short key whose LCN programming toggles M194/relay 1.
+$GLOBALS['SIM']['instances'][202] = ['name'=>'M111 Sender','moduleID'=>'{0E31FED6-E465-4621-95D4-AAF2683C41EC}'];
+$GLOBALS['SIM']['instances'][203] = ['name'=>'M194 Relay Actor','moduleID'=>'{0E31FED6-E465-4621-95D4-AAF2683C41EC}'];
 $GLOBALS['SIM']['instances'][320] = [
     'name'=>'Relais 2',
     'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
-    'connectionID'=>202,
+    'connectionID'=>203,
     'properties'=>['Unit'=>1,'Channel'=>2]
 ];
 $GLOBALS['SIM']['variables'][321] = ['VariableType'=>0,'VariableProfile'=>'~Switch','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>true];
@@ -403,6 +405,10 @@ $relayForm = json_decode($relayLight->GetConfigurationForm(), true);
 $relayFormJson = json_encode($relayForm, JSON_UNESCAPED_UNICODE);
 assertTrue(str_contains((string)$relayFormJson, '"name":"RelayFeedbackVariable","caption":"LCN Relais-Status","visible":true'), 'Gespeicherter Relaismodus muss Relais-Rückmeldung sichtbar machen');
 assertTrue(str_contains((string)$relayFormJson, '"name":"OutputNumber","caption":"Ausgang","minimum":1,"maximum":4,"visible":false'), 'Gespeicherter Relaismodus muss Ausgangsfeld ausblenden');
+assertTrue(str_contains((string)($GLOBALS['SIM']['instances'][1020]['summary'] ?? ''), 'Aktor #203'), 'Relais-Summary muss das tatsächliche Aktormodul anzeigen');
+$beforeRelayStatusRequest = count($GLOBALS['SIM']['commands']);
+assertTrue($relayLight->RequestOutputStatus() === true, 'Manuelle Relais-Statusabfrage muss möglich sein');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['request-status',203], 'Relais-Statusabfrage muss das Aktormodul M194 und nicht das Sendemodul M111 abfragen');
 
 $beforeRelayOff = count($GLOBALS['SIM']['commands']);
 $relayLight->RequestAction('Status', false);
@@ -423,7 +429,9 @@ $beforeForbiddenRelayDim = count($GLOBALS['SIM']['commands']);
 assertTrue($relayLight->SetLevel(50) === false, 'Relaismodus muss Dimmen ablehnen');
 assertTrue(count($GLOBALS['SIM']['commands']) === $beforeForbiddenRelayDim, 'Relaismodus darf beim Dimmen keinen Busbefehl senden');
 
-// Falscher Splitter/Parent muss genau wie beim gefundenen M31/M93-Fehler abgewiesen werden.
+// Strukturell falscher Parent muss weiterhin abgewiesen werden: die gewählte
+// Relais-Unit hängt hier nicht an einem nativen LCN-Modul.
+$GLOBALS['SIM']['instances'][999] = ['name'=>'Kein LCN Modul','moduleID'=>'{NOT-LCN-MODULE}'];
 $GLOBALS['SIM']['instances'][322] = [
     'name'=>'Relais falscher Parent',
     'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
@@ -441,8 +449,8 @@ $wrongRelay->SetTestProperty('SendModule', 202);
 $wrongRelay->SetTestProperty('ControlType', 1);
 $wrongRelay->SetTestProperty('RelayFeedbackVariable', 323);
 $wrongRelay->ApplyChanges();
-assertTrue($wrongRelay->GetFeedbackVariableID() === 0, 'Relaisstatus am falschen Splitter darf nicht akzeptiert werden');
-assertTrue(($GLOBALS['SIM']['instances'][1021]['status'] ?? 0) === 202, 'Falsche Relais-ConnectionID muss Status 202 auslösen');
+assertTrue($wrongRelay->GetFeedbackVariableID() === 0, 'Relaisstatus ohne gültiges LCN-Aktormodul darf nicht akzeptiert werden');
+assertTrue(($GLOBALS['SIM']['instances'][1021]['status'] ?? 0) === 202, 'Ungültige Relais-ConnectionID muss Status 202 auslösen');
 
 // Regression 0.5.14: if spontaneous GT8 feedback is missing, the elected master
 // must request every unique LCN module and then explicitly re-read native Intensity.
@@ -454,8 +462,10 @@ $light->PollExternalStatus();
 $pollCommands = array_slice($GLOBALS['SIM']['commands'], $beforePoll);
 $request200 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',200]));
 assertTrue(count($request200) === 1, 'Polling muss dasselbe LCN-Modul pro Zyklus genau einmal abfragen');
+$request203 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',203]));
+assertTrue(count($request203) === 1, 'Polling muss im Relaismodus das tatsächliche Aktormodul M194 genau einmal abfragen');
 $request202 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',202]));
-assertTrue(count($request202) === 1, 'Polling muss auch das im Relaismodus verwendete LCN-Modul genau einmal abfragen');
+assertTrue(count($request202) === 0, 'Polling darf im Relaismodus nicht fälschlich das reine Sendemodul M111 abfragen');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 84, 'Polling muss extern geänderte native Intensity auch ohne VM_UPDATE übernehmen');
 
 // Group regression with two members: first visual press always ON, second OFF.
