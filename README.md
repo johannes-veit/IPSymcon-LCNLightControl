@@ -1,12 +1,25 @@
-# LCN Light Control 0.5.15
+# IPSymcon LCN Light Control 0.6.0
 
-Gesamtbibliothek für IP-Symcon 9.0.
+Vollständige IP-Symcon-Bibliothek mit:
 
-## Änderung 0.5.15
+- **LCN Licht**: Einzellicht über LCN-Tastenbefehl
+  - Aktortyp **LCN-Ausgang**: bestehende Funktion, optional dimmbar
+  - Aktortyp **LCN-Relais (SR6/R6H/R2H)**: nur EIN/AUS, Status über native Relais-Rückmeldung
+- **LCN Lichtgruppe**
+- **LCN Befehl**
 
-- Externe GT8-/LCN-Befehle werden jetzt über die beiden nativen Variablen derselben LCN-Ausgangsinstanz ausgewertet.
-- Die manuell ausgewählte `Intensität / Intensity` bleibt die Zuordnung.
-- Die native `Status`-Variable wird automatisch als exakter Geschwisterknoten derselben Ausgangsinstanz ermittelt.
-- `Status` bestimmt EIN/AUS, `Intensity` den Dimmwert. Bei zeitversetzten Meldungen wird die jeweils neuere native Rückmeldung berücksichtigt.
-- Wiederholte unveränderte native Werte dürfen einen zuvor lokal gesetzten Zustand nicht zurücksetzen.
-- Einzellicht-Visualisierung, Dimmkennlinien, Lichtgruppen, Panik-Farbe und LCN-Befehl/Zentral-Aus bleiben erhalten.
+## Update-Sicherheit
+
+Bestehende LCN-Lichtinstanzen werden durch das Update nicht auf den Relaismodus umgestellt. Der neue Property `ControlType` wird bei alten Instanzen auf `LCN-Ausgang` migriert. Bibliotheks- und Modul-GUIDs sowie Prefixe bleiben unverändert.
+
+## Relaismodus
+
+1. LCN-Sendemodul wählen.
+2. Aktortyp `LCN-Relais – SR6 / R6H / R2H, nur EIN/AUS` wählen.
+3. Tastentabelle und Taste wie bisher festlegen.
+4. Native boolesche Statusvariable des betreffenden LCN-Relais auswählen.
+5. Kein Ausgang und keine Dimmparameter erforderlich.
+
+Das Modul sendet zum Schalten weiterhin nur den LCN-KURZ-Tastenbefehl. Die Relais-Statusvariable dient ausschließlich als reale Rückmeldung. Externe GT8-/LCN-Umschaltungen werden über VM_UPDATE und die vorhandene Statusabsicherung übernommen.
+
+Die Relais-Rückmeldung wird technisch validiert: Die native LCN-Unit muss über `ConnectionID` mit genau dem gewählten LCN-Sendemodul verbunden sein.

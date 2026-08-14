@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.15', 'Bibliotheksversion muss 0.5.15 sein');
+check(($library['version'] ?? null) === '0.6.0', 'Bibliotheksversion muss 0.6.0 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -55,7 +55,7 @@ check(str_contains($light, 'GetValue($statusID)'), 'VM_UPDATE muss den nativen S
 check(str_contains($light, 'RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE)'), 'Native Status-Variable muss auf VM_UPDATE überwacht werden');
 check(str_contains($light, "LastNativeIntensity"), 'LCNLight muss echte Rohwertänderungen unabhängig von VM_UPDATE-Data verfolgen');
 check(str_contains($light, 'IsValidNativeIntensityVariable'), 'Manuelle Feedbackvariable muss streng validiert werden');
-check(str_contains($form, "native 'Status'-Variable derselben Ausgangsinstanz"), 'Formular muss kombinierte Status-/Intensity-Rückmeldung erklären');
+check(str_contains($form, "native Status-Variable derselben Ausgangsinstanz"), 'Formular muss kombinierte Status-/Intensity-Rückmeldung erklären');
 check(!str_contains($form, 'Native LCN-Ausgangsinstanz für Rückmeldung'), 'Alte automatische/OutputInstance-Auswahl darf nicht mehr sichtbar sein');
 check(str_contains($light, "RegisterPropertyInteger('LightType'"), 'Leuchtmittel-/Dimmart-Auswahl fehlt');
 check(str_contains($light, 'LED_SPOT_MIN_OUTPUT = 30'), '30%-Mindestwert für 230-V-LED-Spots fehlt');
@@ -63,6 +63,18 @@ check(str_contains($light, 'MapVisualToLCNLevel'), 'Visu-zu-LCN-Dimmkennlinie fe
 check(str_contains($light, 'MapLCNToVisualLevel'), 'LCN-zu-Visu-Rückrechnung fehlt');
 check(str_contains($form, '230 V LED-Spot direkt am LCN-Ausgang'), 'Formularoption für 230-V-LED-Spot fehlt');
 check(str_contains($form, 'LED-Panel / Controller über LCN-AO1R'), 'Formularoption für AO1R fehlt');
+
+// 0.6.0: optionaler Relaismodus ohne Ausgang, bestehender Ausgangsmodus bleibt Standard.
+check(str_contains($light, "RegisterPropertyInteger('ControlType', self::CONTROL_TYPE_OUTPUT)"), 'ControlType muss mit Ausgang als sicherem Standard registriert sein');
+check(str_contains($light, "RegisterPropertyInteger('RelayFeedbackVariable', 0)"), 'Relais-Rückmeldeproperty fehlt');
+check(str_contains($light, 'CONTROL_TYPE_RELAY'), 'Relais-Aktortyp fehlt');
+check(str_contains($light, 'IsValidNativeRelayStatusVariable'), 'Relais-Rückmeldung muss technisch validiert werden');
+check(str_contains($light, 'ConnectionID') && str_contains($light, '!== $sendModule'), 'Relais-Rückmeldung muss ConnectionID gegen Sendemodul prüfen');
+check(str_contains($light, 'RegisterMessage($relayVariable, self::MSG_VARIABLE_UPDATE)'), 'Relaisstatus muss VM_UPDATE überwachen');
+check(str_contains($light, 'LastNativeRelayState'), 'Relaismodus braucht Schutz gegen unveränderte stale Rückmeldungen');
+check(str_contains($form, 'LCN-Relais – SR6 / R6H / R2H, nur EIN/AUS'), 'Relaismodus muss im Formular auswählbar sein');
+check(str_contains($form, 'RelayFeedbackVariable'), 'Relaisstatus-Auswahl fehlt im Formular');
+check(str_contains($form, 'LCL_UpdateControlTypeForm($id, $ControlType);'), 'Dynamische Formularumschaltung für Aktortyp fehlt');
 
 $html = (string) file_get_contents($root . '/LCNLight/module.html');
 check($html !== '', 'LCNLight/module.html fehlt');

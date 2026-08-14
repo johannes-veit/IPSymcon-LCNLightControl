@@ -8,7 +8,23 @@
         {
           "type": "SelectInstance",
           "name": "SendModule",
-          "caption": "LCN-Modul (z. B. M31)"
+          "caption": "LCN-Sendemodul"
+        },
+        {
+          "type": "Select",
+          "name": "ControlType",
+          "caption": "Ansteuerung / Statusquelle",
+          "onChange": "LCL_UpdateControlTypeForm($id, $ControlType);",
+          "options": [
+            {
+              "caption": "LCN-Ausgang – bisherige Funktion (optional dimmbar)",
+              "value": 0
+            },
+            {
+              "caption": "LCN-Relais – SR6 / R6H / R2H, nur EIN/AUS",
+              "value": 1
+            }
+          ]
         },
         {
           "type": "RowLayout",
@@ -18,22 +34,10 @@
               "name": "Table",
               "caption": "Tastentabelle",
               "options": [
-                {
-                  "caption": "A",
-                  "value": "A"
-                },
-                {
-                  "caption": "B",
-                  "value": "B"
-                },
-                {
-                  "caption": "C",
-                  "value": "C"
-                },
-                {
-                  "caption": "D",
-                  "value": "D"
-                }
+                {"caption": "A", "value": "A"},
+                {"caption": "B", "value": "B"},
+                {"caption": "C", "value": "C"},
+                {"caption": "D", "value": "D"}
               ]
             },
             {
@@ -48,19 +52,22 @@
               "name": "OutputNumber",
               "caption": "Ausgang",
               "minimum": 1,
-              "maximum": 4
+              "maximum": 4,
+              "visible": true
             }
           ]
         },
         {
           "type": "CheckBox",
           "name": "Dimmable",
-          "caption": "Leuchte ist dimmbar"
+          "caption": "Leuchte ist dimmbar",
+          "visible": true
         },
         {
           "type": "Select",
           "name": "LightType",
           "caption": "Leuchtmittel / Dimmart (nur bei dimmbar)",
+          "visible": true,
           "options": [
             {
               "caption": "230 V LED-Spot direkt am LCN-Ausgang – Visu 0–100 % = LCN 30–100 %",
@@ -81,22 +88,45 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Bitte die native IP-Symcon-LCN-Variable 'Intensität / Intensity' des zugehörigen Ausgangs auswählen. Das Modul verwendet zusätzlich automatisch die native 'Status'-Variable derselben Ausgangsinstanz: Status für EIN/AUS, Intensität für den Dimmwert. Dadurch werden auch externe GT8-/LCN-Befehle übernommen."
+          "name": "OutputFeedbackLabel",
+          "visible": true,
+          "caption": "Ausgangsmodus: Bitte die native IP-Symcon-LCN-Variable 'Intensität / Intensity' des zugehörigen Ausgangs auswählen. Die native Status-Variable derselben Ausgangsinstanz wird zusätzlich automatisch verwendet."
         },
         {
           "type": "SelectVariable",
           "name": "FeedbackVariable",
-          "caption": "LCN Intensität / Intensity"
+          "caption": "LCN Intensität / Intensity",
+          "visible": true
         },
         {
           "type": "Label",
-          "caption": "Wichtig: Nicht die Status- oder Helligkeitsvariable dieser LCN-Light-Control-Instanz auswählen, sondern die native Intensität unter der originalen LCN-Ausgangsinstanz. Die zugehörige native Status-Variable wird automatisch nur aus genau derselben Ausgangsinstanz ergänzt."
+          "name": "OutputFeedbackHint",
+          "visible": true,
+          "caption": "Wichtig: Die Rückmeldung muss zur nativen LCN-Unit des gewählten Sendemoduls gehören. Bestehende Ausgangsinstanzen behalten ihre bisherige Konfiguration unverändert."
+        },
+        {
+          "type": "Label",
+          "name": "RelayFeedbackLabel",
+          "visible": false,
+          "caption": "Relaismodus: Das Licht wird weiterhin ausschließlich über den konfigurierten LCN-KURZ-Tastenbefehl geschaltet. Für den Zustand bitte die native boolesche Statusvariable des zugehörigen SR6/R6H/R2H-Relais auswählen. Ein Ausgang wird nicht benötigt."
+        },
+        {
+          "type": "SelectVariable",
+          "name": "RelayFeedbackVariable",
+          "caption": "LCN Relais-Status",
+          "visible": false
+        },
+        {
+          "type": "Label",
+          "name": "RelayFeedbackHint",
+          "visible": false,
+          "caption": "Sicherheitsprüfung: Die gewählte Relais-Statusvariable wird nur akzeptiert, wenn ihre native LCN-Unit technisch über ConnectionID mit genau dem gewählten LCN-Sendemodul verbunden ist. Damit werden falsche Splitterzuordnungen früh erkannt."
         }
       ]
     },
     {
       "type": "Label",
-      "caption": "EIN/AUS sendet ausschließlich den virtuellen LCN-Kurzbefehl. Beim 230-V-LED-Spot wird nur der nutzbare Dimm-Bereich 30–100 % verwendet und in der Visualisierung auf 0–100 % skaliert; 0 % am Regler ist dort die kleinste Leuchtstufe, AUS erfolgt über Status. Beim LED-Panel/AO1R wird 0–100 % linear an LCN gesendet. Die LCN-Intensity-Rückmeldung wird passend zur gewählten Dimmart zurückgerechnet."
+      "caption": "EIN/AUS sendet in beiden Betriebsarten ausschließlich den virtuellen LCN-Kurzbefehl. Die physische LCN-/GT-Bedienung bleibt maßgeblich. Im Relaismodus gibt es bewusst nur EIN/AUS und keine Dimmfunktion."
     }
   ],
   "actions": [
@@ -107,35 +137,19 @@
     },
     {
       "type": "Button",
-      "caption": "LCN-Ausgangsstatus jetzt abfragen",
+      "caption": "LCN-Hardwarestatus jetzt abfragen",
       "onClick": "LCL_RequestOutputStatus($id);"
     },
     {
       "type": "Button",
-      "caption": "Gewählte INTENSITY jetzt übernehmen",
+      "caption": "Gewählte Rückmeldung jetzt übernehmen",
       "onClick": "LCL_SyncFeedback($id);"
     }
   ],
   "status": [
-    {
-      "code": 102,
-      "icon": "active",
-      "caption": "Aktiv"
-    },
-    {
-      "code": 104,
-      "icon": "inactive",
-      "caption": "LCN-Modul noch nicht zugeordnet"
-    },
-    {
-      "code": 201,
-      "icon": "error",
-      "caption": "LCN-Intensity-Rückmeldung noch nicht ausgewählt"
-    },
-    {
-      "code": 202,
-      "icon": "error",
-      "caption": "Ausgewählte Rückmeldung ist keine native LCN-Intensity-Variable"
-    }
+    {"code": 102, "icon": "active", "caption": "Aktiv"},
+    {"code": 104, "icon": "inactive", "caption": "LCN-Modul noch nicht zugeordnet"},
+    {"code": 201, "icon": "error", "caption": "LCN-Rückmeldung noch nicht ausgewählt"},
+    {"code": 202, "icon": "error", "caption": "Ausgewählte LCN-Rückmeldung ist ungültig oder technisch falsch zugeordnet"}
   ]
 }

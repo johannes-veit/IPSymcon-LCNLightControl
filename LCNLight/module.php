@@ -21,6 +21,10 @@ class LCNLight extends IPSModuleStrict
     // Native IP-Symcon "LCN Unit" instance.
     private const LCN_UNIT_MODULE_ID = '{2D871359-14D8-493F-9B01-26432E3A710F}';
 
+    // Aktortypen. Bestehende Instanzen bleiben standardmäßig im Ausgangsmodus.
+    private const CONTROL_TYPE_OUTPUT = 0;
+    private const CONTROL_TYPE_RELAY = 1;
+
     // Dimmkennlinien / Leuchtmittel
     private const LIGHT_TYPE_230V_LED_SPOT = 0;
     private const LIGHT_TYPE_AO1R = 1;
@@ -37,6 +41,7 @@ class LCNLight extends IPSModuleStrict
         $this->RegisterPropertyInteger('SendModule', 0);
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
+        $this->RegisterPropertyInteger('ControlType', self::CONTROL_TYPE_OUTPUT);
         $this->RegisterPropertyInteger('OutputNumber', 1);
         $this->RegisterPropertyBoolean('Dimmable', false);
         // 0 = 230-V-LED-Spot direkt am elektronischen LCN-Ausgang,
@@ -46,13 +51,16 @@ class LCNLight extends IPSModuleStrict
         // FeedbackVariable is deliberately the authoritative feedback source in 0.4.x.
         // It must point to the native LCN output variable "Intensity".
         $this->RegisterPropertyInteger('FeedbackVariable', 0);
+        // Relaismodus: native boolesche Statusvariable der LCN-Relaisinstanz.
+        $this->RegisterPropertyInteger('RelayFeedbackVariable', 0);
 
         // Legacy 0.1-0.3 property. Kept only so existing instances migrate cleanly.
         $this->RegisterPropertyInteger('OutputInstance', 0);
 
         $this->RegisterAttributeInteger('ActiveFeedbackVariable', 0);
         $this->RegisterAttributeInteger('ActiveIntensityVariable', 0);
-        $this->RegisterAttributeInteger('ActiveStatusVariable', 0); // legacy, intentionally unused
+        $this->RegisterAttributeInteger('ActiveStatusVariable', 0);
+        $this->RegisterAttributeInteger('ActiveRelayVariable', 0);
         $this->RegisterAttributeBoolean('FeedbackValid', false);
         $this->RegisterAttributeInteger('LastLevel', 0);
         $this->RegisterAttributeBoolean('LastOn', false);
@@ -62,6 +70,7 @@ class LCNLight extends IPSModuleStrict
         // über den undokumentierten Inhalt von MessageSink-$Data.
         $this->RegisterAttributeInteger('LastNativeIntensity', -1);
         $this->RegisterAttributeInteger('LastNativeStatus', -1);
+        $this->RegisterAttributeInteger('LastNativeRelayState', -1);
 
         $this->EnsureVariables();
         $this->SetVisualizationType(1);
@@ -84,12 +93,21 @@ class LCNLight extends IPSModuleStrict
 
         $changed = false;
 
+        if (!property_exists($data->configuration, 'ControlType')) {
+            // Sicherheitswichtig: alle bestehenden Instanzen bleiben exakt im bisherigen Ausgangsmodus.
+            $data->configuration->ControlType = self::CONTROL_TYPE_OUTPUT;
+            $changed = true;
+        }
         if (!property_exists($data->configuration, 'OutputNumber')) {
             $data->configuration->OutputNumber = 1;
             $changed = true;
         }
         if (!property_exists($data->configuration, 'FeedbackVariable')) {
             $data->configuration->FeedbackVariable = 0;
+            $changed = true;
+        }
+        if (!property_exists($data->configuration, 'RelayFeedbackVariable')) {
+            $data->configuration->RelayFeedbackVariable = 0;
             $changed = true;
         }
         // Existing dimmable 0.4.x installations used the Wohnzimmer-style direct
@@ -119,12 +137,14 @@ class LCNLight extends IPSModuleStrict
             'ActiveFeedbackVariable' => 0,
             'ActiveIntensityVariable' => 0,
             'ActiveStatusVariable' => 0,
+            'ActiveRelayVariable' => 0,
             'FeedbackValid' => false,
             'LastLevel' => 0,
             'LastOn' => false,
             'LastFeedbackTimestamp' => 0,
             'LastNativeIntensity' => -1,
-            'LastNativeStatus' => -1
+            'LastNativeStatus' => -1,
+            'LastNativeRelayState' => -1
         ];
         foreach ($defaults as $name => $default) {
             if (!property_exists($data->attributes, $name)) {
@@ -155,38 +175,66 @@ class LCNLight extends IPSModuleStrict
             $this->RegisterReference($sendModule);
         }
 
-        $configuredFeedback = $this->ReadPropertyInteger('FeedbackVariable');
-        if ($configuredFeedback > 0 && IPS_VariableExists($configuredFeedback)) {
-            $this->RegisterReference($configuredFeedback);
-        }
+        $controlType = $this->GetControlType();
+        $configuredFeedback = 0;
+        $resolvedFeedback = 0;
+        $statusVariable = 0;
 
-        $legacyOutput = $this->ReadPropertyInteger('OutputInstance');
-        if ($legacyOutput > 0 && IPS_InstanceExists($legacyOutput)) {
-            $this->RegisterReference($legacyOutput);
-        }
+        if ($controlType === self::CONTROL_TYPE_RELAY) {
+            // Relaismodus: nur die explizit gewählte native Relais-Statusvariable verwenden.
+            // Keine Ausgangs-/Intensity-Abhängigkeit und keine automatische globale Suche.
+            $configuredFeedback = $this->ReadPropertyInteger('RelayFeedbackVariable');
+            if ($configuredFeedback > 0 && IPS_VariableExists($configuredFeedback)) {
+                $this->RegisterReference($configuredFeedback);
+            }
 
-        $intensityVariable = $this->ResolveIntensityVariable();
-        if ($intensityVariable > 0) {
-            $this->RegisterReference($intensityVariable);
-            $this->RegisterMessage($intensityVariable, self::MSG_VARIABLE_UPDATE);
-            $this->WriteAttributeInteger('ActiveFeedbackVariable', $intensityVariable);
-            $this->WriteAttributeInteger('ActiveIntensityVariable', $intensityVariable);
-        }
+            $relayVariable = $this->ResolveRelayStatusVariable();
+            if ($relayVariable > 0) {
+                $this->RegisterReference($relayVariable);
+                $this->RegisterMessage($relayVariable, self::MSG_VARIABLE_UPDATE);
+                $this->WriteAttributeInteger('ActiveRelayVariable', $relayVariable);
+                $resolvedFeedback = $relayVariable;
+            }
 
-        // The native LCN output exposes a separate Status variable next to Intensity.
-        // It is resolved only as an exact sibling of the explicitly selected Intensity
-        // variable, so it cannot accidentally point to another LCN module/output.
-        $statusVariable = $this->ResolveNativeStatusVariable($intensityVariable);
-        if ($statusVariable > 0) {
-            $this->RegisterReference($statusVariable);
-            $this->RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE);
-            $this->WriteAttributeInteger('ActiveStatusVariable', $statusVariable);
-        } else {
+            // Ausgangs-Rückmeldungen in diesem Modus ausdrücklich deaktivieren.
+            $this->WriteAttributeInteger('ActiveFeedbackVariable', 0);
+            $this->WriteAttributeInteger('ActiveIntensityVariable', 0);
             $this->WriteAttributeInteger('ActiveStatusVariable', 0);
+        } else {
+            // Bestehender Ausgangsmodus bleibt unverändert.
+            $configuredFeedback = $this->ReadPropertyInteger('FeedbackVariable');
+            if ($configuredFeedback > 0 && IPS_VariableExists($configuredFeedback)) {
+                $this->RegisterReference($configuredFeedback);
+            }
+
+            $legacyOutput = $this->ReadPropertyInteger('OutputInstance');
+            if ($legacyOutput > 0 && IPS_InstanceExists($legacyOutput)) {
+                $this->RegisterReference($legacyOutput);
+            }
+
+            $intensityVariable = $this->ResolveIntensityVariable();
+            if ($intensityVariable > 0) {
+                $this->RegisterReference($intensityVariable);
+                $this->RegisterMessage($intensityVariable, self::MSG_VARIABLE_UPDATE);
+                $this->WriteAttributeInteger('ActiveFeedbackVariable', $intensityVariable);
+                $this->WriteAttributeInteger('ActiveIntensityVariable', $intensityVariable);
+                $resolvedFeedback = $intensityVariable;
+            }
+
+            // Native Status-Variable ausschließlich als exaktes Geschwister der gewählten Intensity.
+            $statusVariable = $this->ResolveNativeStatusVariable($intensityVariable);
+            if ($statusVariable > 0) {
+                $this->RegisterReference($statusVariable);
+                $this->RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE);
+                $this->WriteAttributeInteger('ActiveStatusVariable', $statusVariable);
+            } else {
+                $this->WriteAttributeInteger('ActiveStatusVariable', 0);
+            }
+            $this->WriteAttributeInteger('ActiveRelayVariable', 0);
         }
 
-        $this->UpdateSummary($intensityVariable, $statusVariable);
-        $this->UpdateModuleStatus($sendModule, $configuredFeedback, $intensityVariable);
+        $this->UpdateSummary($resolvedFeedback, $statusVariable);
+        $this->UpdateModuleStatus($sendModule, $configuredFeedback, $resolvedFeedback);
 
         // All instances keep the timer alive; PollExternalStatus() elects exactly one
         // active master dynamically. If the master is deleted, the next-lowest light
@@ -196,12 +244,13 @@ class LCNLight extends IPSModuleStrict
         // On Apply, adopt an existing real LCN value once. Afterwards only actual
         // value CHANGES (VM_UPDATE Data[1] = true) may overwrite our local state.
         // This prevents repeated unchanged/stale 0 reports from undoing a command.
-        if ($intensityVariable > 0) {
+        if ($resolvedFeedback > 0) {
             $this->SyncFeedback();
         } else {
             $this->WriteAttributeBoolean('FeedbackValid', false);
             $this->WriteAttributeInteger('LastNativeIntensity', -1);
             $this->WriteAttributeInteger('LastNativeStatus', -1);
+            $this->WriteAttributeInteger('LastNativeRelayState', -1);
         }
     }
 
@@ -213,14 +262,14 @@ class LCNLight extends IPSModuleStrict
 
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
         $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
-        if ($SenderID !== $intensityID && $SenderID !== $statusID) {
+        $relayID = $this->ReadAttributeInteger('ActiveRelayVariable');
+        if ($SenderID !== $intensityID && $SenderID !== $statusID && $SenderID !== $relayID) {
             return;
         }
 
-        // Do not interpret $Data. For every update of either native LCN output
-        // variable, read Status + Intensity directly from Symcon. This is crucial
-        // for external GT8/LCN commands where Status may change although Intensity
-        // remains 0 or is reported later.
+        // $Data wird absichtlich nicht interpretiert. Bei jeder nativen LCN-Aktualisierung
+        // den realen aktuellen Wert direkt aus Symcon lesen. Das gilt auch für externe
+        // GT8-Befehle auf SR6/R6H/R2H-Relais.
         $this->SyncFeedback();
     }
 
@@ -232,7 +281,7 @@ class LCNLight extends IPSModuleStrict
                 break;
 
             case 'DimmerVisible':
-                if (!$this->ReadPropertyBoolean('Dimmable')) {
+                if (!$this->IsDimmable()) {
                     return;
                 }
                 $visible = (bool) $Value;
@@ -321,8 +370,8 @@ class LCNLight extends IPSModuleStrict
      */
     public function SetLevel(int $Level): bool
     {
-        if (!$this->ReadPropertyBoolean('Dimmable')) {
-            $this->SendDebug('SetLevel', 'Abgewiesen: Leuchte ist nicht als dimmbar konfiguriert.', 0);
+        if (!$this->IsDimmable()) {
+            $this->SendDebug('SetLevel', 'Abgewiesen: Leuchte ist nicht als dimmbarer LCN-Ausgang konfiguriert.', 0);
             return false;
         }
 
@@ -464,7 +513,10 @@ class LCNLight extends IPSModuleStrict
 
             try {
                 $sendModule = (int) IPS_GetProperty($id, 'SendModule');
-                $feedback = (int) IPS_GetProperty($id, 'FeedbackVariable');
+                $controlType = (int) IPS_GetProperty($id, 'ControlType');
+                $feedback = $controlType === self::CONTROL_TYPE_RELAY
+                    ? (int) IPS_GetProperty($id, 'RelayFeedbackVariable')
+                    : (int) IPS_GetProperty($id, 'FeedbackVariable');
             } catch (Throwable) {
                 continue;
             }
@@ -502,6 +554,46 @@ class LCNLight extends IPSModuleStrict
     /** Read the selected native Intensity variable and copy it to the module state. */
     public function SyncFeedback(): void
     {
+        if ($this->GetControlType() === self::CONTROL_TYPE_RELAY) {
+            $relayID = $this->ReadAttributeInteger('ActiveRelayVariable');
+            if ($relayID <= 0 || !IPS_VariableExists($relayID)) {
+                $this->WriteAttributeBoolean('FeedbackValid', false);
+                return;
+            }
+
+            try {
+                $relayState = (bool) GetValue($relayID);
+                $info = IPS_GetVariable($relayID);
+                $updated = (int) ($info['VariableUpdated'] ?? 0);
+                $watermark = $this->ReadAttributeInteger('LastFeedbackTimestamp');
+
+                // Rückmeldungen, die sicher älter als der letzte eigene Tastendruck sind,
+                // dürfen den lokal gespiegelten Zustand nicht zurücksetzen.
+                if ($updated > 0 && $watermark > 0 && $updated < $watermark) {
+                    return;
+                }
+
+                $raw = $relayState ? 1 : 0;
+                if ($this->ReadAttributeInteger('LastNativeRelayState') === $raw) {
+                    // Unveränderte Status-Wiederholungen ignorieren. Ein echter externer
+                    // GT8-Umschaltvorgang ändert den booleschen Relaiswert und wird übernommen.
+                    return;
+                }
+
+                $this->SetVariableIfChanged('Status', $relayState);
+                $this->WriteAttributeBoolean('LastOn', $relayState);
+                $this->WriteAttributeBoolean('FeedbackValid', true);
+                $this->WriteAttributeInteger('LastFeedbackTimestamp', $updated > 0 ? $updated : time());
+                $this->WriteAttributeInteger('LastNativeRelayState', $raw);
+                $this->PublishVisualizationState();
+                $this->SendDebug('RelayFeedback', sprintf('LCN Relais STATUS=%s', $relayState ? 'EIN' : 'AUS'), 0);
+            } catch (Throwable $e) {
+                $this->WriteAttributeBoolean('FeedbackValid', false);
+                $this->SendDebug('SyncFeedback', 'Native LCN-Relaisrückmeldung nicht lesbar: ' . $e->getMessage(), 0);
+            }
+            return;
+        }
+
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
         if ($intensityID <= 0 || !IPS_VariableExists($intensityID)) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
@@ -590,7 +682,7 @@ class LCNLight extends IPSModuleStrict
             return 0;
         }
 
-        if ($this->ReadPropertyBoolean('Dimmable')) {
+        if ($this->IsDimmable()) {
             try {
                 return max(0, min(100, (int) $this->GetValue('Brightness')));
             } catch (Throwable) {
@@ -622,13 +714,15 @@ class LCNLight extends IPSModuleStrict
 
     public function GetFeedbackVariableID(): int
     {
-        $id = $this->ReadAttributeInteger('ActiveIntensityVariable');
+        $id = $this->GetControlType() === self::CONTROL_TYPE_RELAY
+            ? $this->ReadAttributeInteger('ActiveRelayVariable')
+            : $this->ReadAttributeInteger('ActiveIntensityVariable');
         return $id > 0 && IPS_VariableExists($id) ? $id : 0;
     }
 
     public function IsDimmable(): bool
     {
-        return $this->ReadPropertyBoolean('Dimmable');
+        return $this->GetControlType() === self::CONTROL_TYPE_OUTPUT && $this->ReadPropertyBoolean('Dimmable');
     }
 
     /**
@@ -679,7 +773,7 @@ class LCNLight extends IPSModuleStrict
         }
         @IPS_SetIcon($this->InstanceID, 'Light');
 
-        $dimmable = $this->ReadPropertyBoolean('Dimmable');
+        $dimmable = $this->IsDimmable();
 
         $createdVisible = $this->MaintainVariable('DimmerVisible', 'Dimmen', 0, '~Switch', 20, $dimmable);
         if ($dimmable) {
@@ -733,7 +827,7 @@ class LCNLight extends IPSModuleStrict
         $this->WriteAttributeInteger('LastFeedbackTimestamp', time());
         $this->SetVariableIfChanged('Status', $State);
 
-        if ($this->ReadPropertyBoolean('Dimmable')) {
+        if ($this->IsDimmable()) {
             if (!$State) {
                 $current = $this->FindOwnVariable('Brightness') > 0 ? (int) $this->GetValue('Brightness') : 0;
                 if ($current > 0) {
@@ -759,7 +853,7 @@ class LCNLight extends IPSModuleStrict
         $visualLevel = $this->MapLCNToVisualLevel($lcnLevel);
 
         $this->SetVariableIfChanged('Status', $On);
-        if ($this->ReadPropertyBoolean('Dimmable')) {
+        if ($this->IsDimmable()) {
             if (!$On) {
                 $this->SetVariableIfChanged('Brightness', 0);
             } elseif ($this->IsLCNLevelEffectivelyOn($lcnLevel)) {
@@ -796,7 +890,7 @@ class LCNLight extends IPSModuleStrict
         $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
 
         $this->SetVariableIfChanged('Status', $on);
-        if ($this->ReadPropertyBoolean('Dimmable')) {
+        if ($this->IsDimmable()) {
             $this->SetVariableIfChanged('Brightness', $visualLevel);
         }
 
@@ -836,7 +930,7 @@ class LCNLight extends IPSModuleStrict
         $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
 
         $this->SetVariableIfChanged('Status', $on);
-        if ($this->ReadPropertyBoolean('Dimmable')) {
+        if ($this->IsDimmable()) {
             $this->SetVariableIfChanged('Brightness', $visualLevel);
         }
 
@@ -972,6 +1066,115 @@ class LCNLight extends IPSModuleStrict
      * No automatic system-wide search in 0.4.x. The explicitly selected native
      * LCN Intensity variable is used. This removes ambiguous/wrong auto matches.
      */
+    private function GetControlType(): int
+    {
+        return $this->ReadPropertyInteger('ControlType') === self::CONTROL_TYPE_RELAY
+            ? self::CONTROL_TYPE_RELAY
+            : self::CONTROL_TYPE_OUTPUT;
+    }
+
+    /**
+     * Relaismodus: exakt die manuell gewählte native boolesche LCN-Statusvariable.
+     * Zusätzlich wird die technische Parent-Verbindung zum gewählten Sendemodul geprüft.
+     */
+    private function ResolveRelayStatusVariable(): int
+    {
+        $id = $this->ReadPropertyInteger('RelayFeedbackVariable');
+        return $this->IsValidNativeRelayStatusVariable($id) ? $id : 0;
+    }
+
+    private function IsValidNativeRelayStatusVariable(int $VariableID): bool
+    {
+        if ($VariableID <= 0 || !IPS_VariableExists($VariableID)) {
+            return false;
+        }
+
+        $variable = IPS_GetVariable($VariableID);
+        if ((int) ($variable['VariableType'] ?? -1) !== 0) {
+            return false;
+        }
+
+        $object = IPS_GetObject($VariableID);
+        $parentID = (int) ($object['ParentID'] ?? 0);
+        if ($parentID <= 0 || !IPS_InstanceExists($parentID)) {
+            return false;
+        }
+
+        try {
+            $instance = IPS_GetInstance($parentID);
+
+            // Wichtigste Diagnose gegen die bereits bekannte Fehlerklasse:
+            // Die native Relaisinstanz muss technisch am exakt gewählten LCN-Modul hängen.
+            // Auf undokumentierte interne Unit-Typnummern wird absichtlich NICHT geprüft,
+            // damit SR6/R6H/R2H-Varianten in unterschiedlichen Symcon-Ständen kompatibel bleiben.
+            $sendModule = $this->ReadPropertyInteger('SendModule');
+            if ($sendModule > 0 && (int) ($instance['ConnectionID'] ?? 0) !== $sendModule) {
+                return false;
+            }
+        } catch (Throwable) {
+            return false;
+        }
+
+        $ident = strtolower((string) ($object['ObjectIdent'] ?? ''));
+        $name = strtolower((string) ($object['ObjectName'] ?? ''));
+        return $ident === 'status' || str_contains($name, 'status') || str_contains($name, 'relais');
+    }
+
+    /** Dynamische Konfigurationsansicht beim Umschalten zwischen Ausgang und Relais. */
+    public function UpdateControlTypeForm(int $ControlType): void
+    {
+        $relay = $ControlType === self::CONTROL_TYPE_RELAY;
+        foreach (['OutputNumber', 'Dimmable', 'LightType', 'OutputFeedbackLabel', 'FeedbackVariable', 'OutputFeedbackHint'] as $field) {
+            $this->UpdateFormField($field, 'visible', !$relay);
+        }
+        foreach (['RelayFeedbackLabel', 'RelayFeedbackVariable', 'RelayFeedbackHint'] as $field) {
+            $this->UpdateFormField($field, 'visible', $relay);
+        }
+    }
+
+    public function GetConfigurationForm(): string
+    {
+        $json = @file_get_contents(__DIR__ . '/form.json');
+        if ($json === false) {
+            return '{}';
+        }
+        $form = json_decode($json, true);
+        if (!is_array($form)) {
+            return '{}';
+        }
+
+        $relay = $this->GetControlType() === self::CONTROL_TYPE_RELAY;
+        $visibility = [
+            'OutputNumber' => !$relay,
+            'Dimmable' => !$relay,
+            'LightType' => !$relay,
+            'OutputFeedbackLabel' => !$relay,
+            'FeedbackVariable' => !$relay,
+            'OutputFeedbackHint' => !$relay,
+            'RelayFeedbackLabel' => $relay,
+            'RelayFeedbackVariable' => $relay,
+            'RelayFeedbackHint' => $relay,
+        ];
+
+        $applyVisibility = function (&$items) use (&$applyVisibility, $visibility): void {
+            if (!is_array($items)) return;
+            foreach ($items as &$item) {
+                if (!is_array($item)) continue;
+                $name = $item['name'] ?? null;
+                if (is_string($name) && array_key_exists($name, $visibility)) {
+                    $item['visible'] = $visibility[$name];
+                }
+                if (isset($item['items']) && is_array($item['items'])) {
+                    $applyVisibility($item['items']);
+                }
+            }
+        };
+        if (isset($form['elements'])) $applyVisibility($form['elements']);
+
+        $encoded = json_encode($form, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return $encoded === false ? '{}' : $encoded;
+    }
+
     private function ResolveIntensityVariable(): int
     {
         $manual = $this->ReadPropertyInteger('FeedbackVariable');
@@ -1148,7 +1351,7 @@ class LCNLight extends IPSModuleStrict
 
     private function BuildVisualizationState(): array
     {
-        $dimmable = $this->ReadPropertyBoolean('Dimmable');
+        $dimmable = $this->IsDimmable();
         $dimmerVisible = false;
         $brightness = 0;
 
@@ -1185,21 +1388,74 @@ class LCNLight extends IPSModuleStrict
         }
     }
 
-    private function UpdateSummary(int $IntensityVariable, int $StatusVariable = 0): void
+    private function GetFeedbackConnectionWarning(int $VariableID): string
     {
+        if ($VariableID <= 0 || !IPS_VariableExists($VariableID)) {
+            return '';
+        }
+        try {
+            $object = IPS_GetObject($VariableID);
+            $parentID = (int) ($object['ParentID'] ?? 0);
+            if ($parentID <= 0 || !IPS_InstanceExists($parentID)) {
+                return ' · ⚠ Rückmelde-Parent fehlt';
+            }
+            $instance = IPS_GetInstance($parentID);
+            $actual = (int) ($instance['ConnectionID'] ?? 0);
+            $expected = $this->ReadPropertyInteger('SendModule');
+            if ($expected > 0 && $actual !== $expected) {
+                return sprintf(' · ⚠ ConnectionID #%d ≠ LCN-Modul #%d', $actual, $expected);
+            }
+        } catch (Throwable) {
+            return ' · ⚠ Rückmeldezuordnung nicht prüfbar';
+        }
+        return '';
+    }
+
+    private function UpdateSummary(int $FeedbackVariable, int $StatusVariable = 0): void
+    {
+        if ($this->GetControlType() === self::CONTROL_TYPE_RELAY) {
+            $summary = sprintf('%s%d · LCN-Relais', $this->NormalizeTable($this->ReadPropertyString('Table')), $this->ReadPropertyInteger('Key'));
+            if ($FeedbackVariable > 0) {
+                $parent = IPS_GetObject($FeedbackVariable);
+                $parentID = (int) ($parent['ParentID'] ?? 0);
+                $channelText = '';
+                if ($parentID > 0 && IPS_InstanceExists($parentID)) {
+                    try {
+                        $channel = IPS_GetProperty($parentID, 'Channel');
+                        if (is_numeric($channel)) $channelText = ' · Kanal ' . (int) $channel;
+                    } catch (Throwable) {}
+                }
+                $summary .= $channelText . ' · STATUS #' . $FeedbackVariable;
+                $summary .= $this->GetFeedbackConnectionWarning($FeedbackVariable);
+            } else {
+                $configured = $this->ReadPropertyInteger('RelayFeedbackVariable');
+                if ($configured > 0) {
+                    $summary .= ' · STATUS #' . $configured . ' ungültig';
+                    $summary .= $this->GetFeedbackConnectionWarning($configured);
+                } else {
+                    $summary .= ' · Relais-Rückmeldung manuell wählen';
+                }
+            }
+            $this->SetSummary($summary);
+            return;
+        }
+
         $summary = sprintf(
             '%s%d · Ausgang %d%s',
             $this->NormalizeTable($this->ReadPropertyString('Table')),
             $this->ReadPropertyInteger('Key'),
             $this->GetOutputNumber(),
-            $this->ReadPropertyBoolean('Dimmable') ? ' · dimmbar · ' . $this->GetLightTypeLabel() : ''
+            $this->IsDimmable() ? ' · dimmbar · ' . $this->GetLightTypeLabel() : ''
         );
 
-        if ($IntensityVariable > 0) {
-            $summary .= ' · INTENSITY #' . $IntensityVariable;
+        if ($FeedbackVariable > 0) {
+            $summary .= ' · INTENSITY #' . $FeedbackVariable;
             if ($StatusVariable > 0) {
                 $summary .= ' · STATUS #' . $StatusVariable;
             }
+            // Nur Diagnose, keine Verhaltensänderung: macht falsche native Splitter-/
+            // ConnectionID-Zuordnungen sichtbar, ohne bestehende Instanzen umzubauen.
+            $summary .= $this->GetFeedbackConnectionWarning($FeedbackVariable);
         } else {
             $summary .= ' · Rückmeldung manuell wählen';
         }
@@ -1231,7 +1487,8 @@ class LCNLight extends IPSModuleStrict
         $ids = array_unique([
             $this->ReadAttributeInteger('ActiveFeedbackVariable'),
             $this->ReadAttributeInteger('ActiveIntensityVariable'),
-            $this->ReadAttributeInteger('ActiveStatusVariable')
+            $this->ReadAttributeInteger('ActiveStatusVariable'),
+            $this->ReadAttributeInteger('ActiveRelayVariable')
         ]);
 
         foreach ($ids as $id) {
@@ -1248,6 +1505,7 @@ class LCNLight extends IPSModuleStrict
         $this->WriteAttributeInteger('ActiveFeedbackVariable', 0);
         $this->WriteAttributeInteger('ActiveIntensityVariable', 0);
         $this->WriteAttributeInteger('ActiveStatusVariable', 0);
+        $this->WriteAttributeInteger('ActiveRelayVariable', 0);
     }
 
     private function ResetReferences(): void

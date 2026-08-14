@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+- LCN Licht um zweiten Aktortyp **LCN-Relais (SR6/R6H/R2H)** erweitert.
+- Bestehende Instanzen bleiben automatisch im bisherigen Aktortyp **LCN-Ausgang**; GUIDs, Prefixe und vorhandene Properties bleiben erhalten.
+- Relaismodus benötigt keinen Ausgang und keine Dimmparameter; EIN/AUS wird weiterhin ausschließlich über den konfigurierten LCN-KURZ-Tastenbefehl ausgelöst.
+- Relaisstatus wird aus einer explizit gewählten nativen booleschen LCN-Statusvariable übernommen, einschließlich externer GT8-/LCN-Änderungen.
+- Technische Validierung der Relais-Rückmeldung über die ConnectionID zum gewählten LCN-Sendemodul; falsche Splitterzuordnungen werden abgewiesen.
+- Relaismodus verwendet dieselbe Einzellicht-Visualisierung wie ein nicht dimmbares Licht.
+
+
 ## 0.5.15
 - Native LCN-Statusvariable des exakt ausgewählten Ausgangs zusätzlich zu Intensity angebunden.
 - Externe GT8-/LCN-Schaltvorgänge aktualisieren Status auch dann, wenn Intensity 0 bzw. verzögert ist.

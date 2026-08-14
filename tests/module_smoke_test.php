@@ -290,6 +290,8 @@ assertTrue($migrated !== '', 'Migrate muss alte OutputInstance-Auswahl in Feedba
 $m = json_decode($migrated, true);
 assertTrue(($m['configuration']['FeedbackVariable'] ?? null) === 301, 'Migrate muss native Intensity #301 übernehmen');
 assertTrue(($m['configuration']['LightType'] ?? null) === 0, 'Bestehende 0.4.x-Instanz muss standardmäßig auf 230-V-LED-Spot migrieren');
+assertTrue(($m['configuration']['ControlType'] ?? null) === 0, 'Bestehende Instanz muss beim Update sicher im bisherigen Ausgangsmodus bleiben');
+assertTrue(($m['configuration']['RelayFeedbackVariable'] ?? null) === 0, 'Bestehende Instanz darf keine erfundene Relais-Rückmeldung erhalten');
 
 // 230-V LED spot mapping: visual 0..100 % -> physical LCN 30..100 %.
 $GLOBALS['SIM']['instances'][310] = [
@@ -366,6 +368,82 @@ $light->ApplyChanges();
 assertTrue($light->GetBrightnessVariableID() > 0, 'Dimmbar muss Helligkeitsvariable anlegen');
 assertTrue($light->GetIDForIdent('DimmerVisible') > 0, 'Dimmbar muss Dimmen-Schalter anlegen');
 
+
+// 0.6.0: LCN relay light (SR6/R6H/R2H) without electronic output.
+$GLOBALS['SIM']['instances'][202] = ['name'=>'M41 Relay','moduleID'=>'{LCN-MODULE}'];
+$GLOBALS['SIM']['instances'][320] = [
+    'name'=>'Relais 2',
+    'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
+    'connectionID'=>202,
+    'properties'=>['Unit'=>1,'Channel'=>2]
+];
+$GLOBALS['SIM']['variables'][321] = ['VariableType'=>0,'VariableProfile'=>'~Switch','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>true];
+$GLOBALS['SIM']['objects'][321] = ['ObjectName'=>'Status','ObjectIdent'=>'Status','ParentID'=>320];
+$GLOBALS['SIM']['children'][320][] = 321;
+
+$relayLight = new LCNLight(1020);
+$GLOBALS['SIM']['instances'][1020]['name'] = 'Relaislicht';
+$GLOBALS['SIM']['instances'][1020]['moduleID'] = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
+$relayLight->Create();
+$relayLight->SetTestProperty('SendModule', 202);
+$relayLight->SetTestProperty('ControlType', 1);
+$relayLight->SetTestProperty('Table', 'A');
+$relayLight->SetTestProperty('Key', 5);
+$relayLight->SetTestProperty('Dimmable', true); // muss im Relaismodus wirkungslos bleiben
+$relayLight->SetTestProperty('RelayFeedbackVariable', 321);
+$relayLight->ApplyChanges();
+assertTrue(($GLOBALS['SIM']['instances'][1020]['status'] ?? 0) === 102, 'Gültige native Relais-Statusvariable muss Relaislicht aktiv setzen');
+assertTrue($relayLight->GetFeedbackVariableID() === 321, 'Relaismodus muss exakt die manuell gewählte boolesche Rückmeldung verwenden');
+assertTrue($relayLight->GetPowerState() === 1, 'Relaisstatus EIN muss als Licht EIN erscheinen');
+assertTrue($relayLight->IsDimmable() === false, 'Relaismodus darf nie dimmbar sein');
+assertTrue($relayLight->GetBrightnessVariableID() === 0, 'Relaismodus darf keine Helligkeitsvariable verschwenden');
+assertTrue($relayLight->GetIDForIdent('DimmerVisible') === 0, 'Relaismodus darf keinen Dimmen-Schalter erzeugen');
+assertTrue(str_contains((string)($GLOBALS['SIM']['instances'][1020]['summary'] ?? ''), 'LCN-Relais'), 'Relaismodus muss in der Summary erkennbar sein');
+$relayForm = json_decode($relayLight->GetConfigurationForm(), true);
+$relayFormJson = json_encode($relayForm, JSON_UNESCAPED_UNICODE);
+assertTrue(str_contains((string)$relayFormJson, '"name":"RelayFeedbackVariable","caption":"LCN Relais-Status","visible":true'), 'Gespeicherter Relaismodus muss Relais-Rückmeldung sichtbar machen');
+assertTrue(str_contains((string)$relayFormJson, '"name":"OutputNumber","caption":"Ausgang","minimum":1,"maximum":4,"visible":false'), 'Gespeicherter Relaismodus muss Ausgangsfeld ausblenden');
+
+$beforeRelayOff = count($GLOBALS['SIM']['commands']);
+$relayLight->RequestAction('Status', false);
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeRelayOff + 1, 'Relaislicht AUS muss genau einen LCN-KURZ-Befehl senden');
+assertTrue(end($GLOBALS['SIM']['commands']) === ['send',202,'TS','K---00001000'], 'Relaislicht A5 Kurzkommando falsch');
+assertTrue($relayLight->GetPowerState() === 0, 'Relaislicht muss lokalen AUS-Zustand unmittelbar spiegeln');
+
+// Native Bestätigung AUS und danach externer GT8-Umschaltvorgang EIN.
+$GLOBALS['SIM']['variables'][321]['value'] = false;
+$GLOBALS['SIM']['variables'][321]['VariableUpdated'] = time();
+$relayLight->MessageSink(time(), 321, 10603, []);
+$GLOBALS['SIM']['variables'][321]['value'] = true;
+$GLOBALS['SIM']['variables'][321]['VariableUpdated'] = time();
+$relayLight->MessageSink(time(), 321, 10603, []);
+assertTrue($relayLight->GetPowerState() === 1, 'Externer GT8-/LCN-Relaiswechsel muss den Lichtstatus auf EIN aktualisieren');
+
+$beforeForbiddenRelayDim = count($GLOBALS['SIM']['commands']);
+assertTrue($relayLight->SetLevel(50) === false, 'Relaismodus muss Dimmen ablehnen');
+assertTrue(count($GLOBALS['SIM']['commands']) === $beforeForbiddenRelayDim, 'Relaismodus darf beim Dimmen keinen Busbefehl senden');
+
+// Falscher Splitter/Parent muss genau wie beim gefundenen M31/M93-Fehler abgewiesen werden.
+$GLOBALS['SIM']['instances'][322] = [
+    'name'=>'Relais falscher Parent',
+    'moduleID'=>'{2D871359-14D8-493F-9B01-26432E3A710F}',
+    'connectionID'=>999,
+    'properties'=>['Unit'=>1,'Channel'=>3]
+];
+$GLOBALS['SIM']['variables'][323] = ['VariableType'=>0,'VariableProfile'=>'~Switch','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>false];
+$GLOBALS['SIM']['objects'][323] = ['ObjectName'=>'Status','ObjectIdent'=>'Status','ParentID'=>322];
+$GLOBALS['SIM']['children'][322][] = 323;
+$wrongRelay = new LCNLight(1021);
+$GLOBALS['SIM']['instances'][1021]['name'] = 'Relais falsche Zuordnung';
+$GLOBALS['SIM']['instances'][1021]['moduleID'] = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
+$wrongRelay->Create();
+$wrongRelay->SetTestProperty('SendModule', 202);
+$wrongRelay->SetTestProperty('ControlType', 1);
+$wrongRelay->SetTestProperty('RelayFeedbackVariable', 323);
+$wrongRelay->ApplyChanges();
+assertTrue($wrongRelay->GetFeedbackVariableID() === 0, 'Relaisstatus am falschen Splitter darf nicht akzeptiert werden');
+assertTrue(($GLOBALS['SIM']['instances'][1021]['status'] ?? 0) === 202, 'Falsche Relais-ConnectionID muss Status 202 auslösen');
+
 // Regression 0.5.14: if spontaneous GT8 feedback is missing, the elected master
 // must request every unique LCN module and then explicitly re-read native Intensity.
 // At this point only light #1000 is fully configured for polling among the existing
@@ -376,6 +454,8 @@ $light->PollExternalStatus();
 $pollCommands = array_slice($GLOBALS['SIM']['commands'], $beforePoll);
 $request200 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',200]));
 assertTrue(count($request200) === 1, 'Polling muss dasselbe LCN-Modul pro Zyklus genau einmal abfragen');
+$request202 = array_values(array_filter($pollCommands, static fn(array $c): bool => $c === ['request-status',202]));
+assertTrue(count($request202) === 1, 'Polling muss auch das im Relaismodus verwendete LCN-Modul genau einmal abfragen');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 84, 'Polling muss extern geänderte native Intensity auch ohne VM_UPDATE übernehmen');
 
 // Group regression with two members: first visual press always ON, second OFF.
