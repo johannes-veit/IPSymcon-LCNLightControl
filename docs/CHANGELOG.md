@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.15
+- Native LCN-Statusvariable des exakt ausgewählten Ausgangs zusätzlich zu Intensity angebunden.
+- Externe GT8-/LCN-Schaltvorgänge aktualisieren Status auch dann, wenn Intensity 0 bzw. verzögert ist.
+- Schutz gegen unveränderte/stale Rückmeldungswiederholungen beibehalten.
+
+
 ## 0.5.14
 - Aktive, zentrale und deduplizierte LCN-Statusabfrage als Fallback für externe GT8-/LCN-Befehle
 - Polling-Master statt Statusabfrage durch jede Lichtinstanz

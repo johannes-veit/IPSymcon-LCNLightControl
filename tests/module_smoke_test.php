@@ -139,6 +139,9 @@ $GLOBALS['SIM']['instances'][300] = [
 $GLOBALS['SIM']['variables'][301] = ['VariableType'=>1,'VariableProfile'=>'~Intensity.100','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>55];
 $GLOBALS['SIM']['objects'][301] = ['ObjectName'=>'Intensität','ObjectIdent'=>'Intensity','ParentID'=>300];
 $GLOBALS['SIM']['children'][300][] = 301;
+$GLOBALS['SIM']['variables'][302] = ['VariableType'=>0,'VariableProfile'=>'~Switch','VariableCustomProfile'=>'','VariableUpdated'=>time(),'value'=>true];
+$GLOBALS['SIM']['objects'][302] = ['ObjectName'=>'Status','ObjectIdent'=>'Status','ParentID'=>300];
+$GLOBALS['SIM']['children'][300][] = 302;
 
 $light = new LCNLight(1000);
 $GLOBALS['SIM']['instances'][1000]['name'] = 'EG Wohnen Kamin';
@@ -159,6 +162,7 @@ assertTrue(str_contains($tile, 'id="full100"'), 'Visualisierung muss den 100%-Bu
 assertTrue(str_contains($tile, "requestAction('Brightness', 100)"), '100%-Button muss Brightness=100 auslösen');
 assertTrue(($GLOBALS['SIM']['instances'][1000]['status'] ?? 0) === 102, 'Manuelle native Intensity muss als gültige Rückmeldung akzeptiert werden');
 assertTrue($light->GetFeedbackVariableID() === 301, 'Exakt manuell gewählte Intensity muss verwendet werden');
+assertTrue(str_contains((string) ($GLOBALS['SIM']['instances'][1000]['summary'] ?? ''), 'STATUS #302'), 'Native Status-Variable derselben Ausgangsinstanz muss automatisch gekoppelt werden');
 assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Intensity=55 muss EIN ergeben');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 55, 'Helligkeit muss 55% sein');
 assertTrue($light->GetResolvedOutputInstanceID() === 300, 'Parent der Intensity muss als native Ausgangsinstanz geliefert werden');
@@ -182,10 +186,13 @@ assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 0, 'AUS muss eigene
 $light->MessageSink(time(), 301, 10603, [55, false, 55, time()]);
 assertTrue(GetValue($light->GetIDForIdent('Status')) === false, 'Unveränderte Rückmeldungs-Wiederholung darf lokalen Zustand nicht überschreiben');
 
-// Real change to 0 confirms OFF.
+// Real native OFF confirms OFF: Status and Intensity belong to the same output.
 $GLOBALS['SIM']['variables'][301]['value'] = 0;
-$light->MessageSink(time(), 301, 10603, [0, true, 55, time()]);
-assertTrue($light->GetPowerState() === 0, 'Echte Intensity-Änderung 0 muss AUS bestätigen');
+$GLOBALS['SIM']['variables'][301]['VariableUpdated'] = time();
+$GLOBALS['SIM']['variables'][302]['value'] = false;
+$GLOBALS['SIM']['variables'][302]['VariableUpdated'] = time();
+$light->MessageSink(time(), 302, 10603, []);
+assertTrue($light->GetPowerState() === 0, 'Native Status AUS + Intensity 0 muss AUS bestätigen');
 
 // ON: local state is updated immediately and uses last known memory level for display.
 $beforeOn = count($GLOBALS['SIM']['commands']);
@@ -200,9 +207,21 @@ assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Unverändertes 0
 
 // Real hardware feedback remains authoritative (GT8 priority).
 $GLOBALS['SIM']['variables'][301]['value'] = 60;
-$light->MessageSink(time(), 301, 10603, [60, true, 0, time()]);
+$GLOBALS['SIM']['variables'][301]['VariableUpdated'] = time();
+$light->MessageSink(time(), 301, 10603, []);
 assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Echte externe Rückmeldung 60% muss EIN setzen');
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 60, 'Echte externe Rückmeldung 60% muss Helligkeit setzen');
+
+
+// Core 0.5.15 regression: an external GT8/LCN memory command may update the native
+// Status immediately while Intensity remains 0/stale. The module must still show EIN.
+$GLOBALS['SIM']['variables'][301]['value'] = 0;
+$GLOBALS['SIM']['variables'][301]['VariableUpdated'] = time();
+$GLOBALS['SIM']['variables'][302]['value'] = true;
+$GLOBALS['SIM']['variables'][302]['VariableUpdated'] = time();
+$light->MessageSink(time(), 302, 10603, []);
+assertTrue(GetValue($light->GetIDForIdent('Status')) === true, 'Externer GT8-Status EIN muss trotz Intensity 0 als EIN übernommen werden');
+assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 60, 'Status EIN bei noch 0/staler Intensity darf den letzten Dimmwert nicht auf 0 zurücksetzen');
 
 // Dimming: send one PCK command and mirror the value locally immediately.
 $beforeDim = count($GLOBALS['SIM']['commands']);
@@ -216,13 +235,15 @@ assertTrue(GetValue($light->GetIDForIdent('Status')) === true, '33% muss lokalen
 $light->MessageSink(time(), 301, 10603, [60, false, 60, time()]);
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 33, 'Unveränderte alte 60%-Wiederholung darf 33% nicht überschreiben');
 $GLOBALS['SIM']['variables'][301]['value'] = 72;
-$light->MessageSink(time(), 301, 10603, [72, true, 60, time()]);
+$GLOBALS['SIM']['variables'][301]['VariableUpdated'] = time();
+$light->MessageSink(time(), 301, 10603, []);
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 72, 'Echte GT8-/LCN-Änderung muss Symcon überschreiben');
 
 // Regression 0.5.13: Symcon documents MessageSink-$Data as undocumented.
 // Even if Data[1] looks false, a real change of the native variable itself must
 // be detected by reading GetValue() and must update the module (GT8 priority).
 $GLOBALS['SIM']['variables'][301]['value'] = 68;
+$GLOBALS['SIM']['variables'][301]['VariableUpdated'] = time();
 $light->MessageSink(time(), 301, 10603, [999, false, 999, time()]);
 assertTrue(GetValue($light->GetIDForIdent('Brightness')) === 68, 'GT8/LCN-Aenderung muss auch bei unbrauchbarem VM_UPDATE-Data anhand des echten Variablenwerts erkannt werden');
 

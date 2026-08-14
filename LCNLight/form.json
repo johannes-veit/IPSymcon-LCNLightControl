@@ -81,7 +81,7 @@
       "items": [
         {
           "type": "Label",
-          "caption": "Rückmeldung wird bewusst nicht mehr automatisch gesucht. Bitte die native IP-Symcon-LCN-Variable 'Intensität / Intensity' des zugehörigen Ausgangs auswählen. Diese eine Variable ist alleinige Ist-Rückmeldung für EIN/AUS und 0–100 %."
+          "caption": "Bitte die native IP-Symcon-LCN-Variable 'Intensität / Intensity' des zugehörigen Ausgangs auswählen. Das Modul verwendet zusätzlich automatisch die native 'Status'-Variable derselben Ausgangsinstanz: Status für EIN/AUS, Intensität für den Dimmwert. Dadurch werden auch externe GT8-/LCN-Befehle übernommen."
         },
         {
           "type": "SelectVariable",
@@ -90,7 +90,7 @@
         },
         {
           "type": "Label",
-          "caption": "Wichtig: Nicht die Status- oder Helligkeitsvariable dieser LCN-Light-Control-Instanz auswählen, sondern die native Variable unter der originalen LCN-Ausgangsinstanz. Eine falsche Auswahl wird vom Modul abgewiesen."
+          "caption": "Wichtig: Nicht die Status- oder Helligkeitsvariable dieser LCN-Light-Control-Instanz auswählen, sondern die native Intensität unter der originalen LCN-Ausgangsinstanz. Die zugehörige native Status-Variable wird automatisch nur aus genau derselben Ausgangsinstanz ergänzt."
         }
       ]
     },

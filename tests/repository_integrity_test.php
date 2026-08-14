@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.5.14', 'Bibliotheksversion muss 0.5.14 sein');
+check(($library['version'] ?? null) === '0.5.15', 'Bibliotheksversion muss 0.5.15 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -46,14 +46,16 @@ check(str_contains($light, 'IsPollingMaster'), 'Polling muss genau einen dynamis
 check(str_contains($light, 'array_keys($sendModules)'), 'Polling muss LCN-Sendemodule deduplizieren');
 check(str_contains($light, 'IPS_GetInstanceListByModuleID(self::MODULE_ID)'), 'Polling-Master muss vorhandene LCNLight-Instanzen zentral ermitteln');
 check(!str_contains($light, 'FindNativeLCNOutputInstance'), 'Automatische globale Rückmeldesuche darf nicht wieder eingeführt werden');
-check(!str_contains($light, 'ResolveStatusVariable'), 'Zweite STATUS-Rückmeldung darf nicht mehr ausgewertet werden');
+check(str_contains($light, 'ResolveNativeStatusVariable'), 'Native Status-Rückmeldung derselben Ausgangsinstanz muss automatisch gekoppelt werden');
 check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
 check(str_contains($light, '$this->ApplyLocalDimmingState($visualLevel, $lcnLevel);'), 'Dimmer muss erfolgreichen visuellen Zielwert lokal spiegeln');
 check(!str_contains($light, '$Data[1]'), 'LCNLight darf undokumentierte VM_UPDATE-Data-Felder nicht auswerten');
 check(str_contains($light, 'GetValue($intensityID)'), 'VM_UPDATE muss den realen nativen Intensity-Wert direkt lesen');
+check(str_contains($light, 'GetValue($statusID)'), 'VM_UPDATE muss den nativen Status desselben Ausgangs direkt lesen');
+check(str_contains($light, 'RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE)'), 'Native Status-Variable muss auf VM_UPDATE überwacht werden');
 check(str_contains($light, "LastNativeIntensity"), 'LCNLight muss echte Rohwertänderungen unabhängig von VM_UPDATE-Data verfolgen');
 check(str_contains($light, 'IsValidNativeIntensityVariable'), 'Manuelle Feedbackvariable muss streng validiert werden');
-check(str_contains($form, 'Rückmeldung wird bewusst nicht mehr automatisch gesucht'), 'Formular muss manuelle Rückmeldung erklären');
+check(str_contains($form, "native 'Status'-Variable derselben Ausgangsinstanz"), 'Formular muss kombinierte Status-/Intensity-Rückmeldung erklären');
 check(!str_contains($form, 'Native LCN-Ausgangsinstanz für Rückmeldung'), 'Alte automatische/OutputInstance-Auswahl darf nicht mehr sichtbar sein');
 check(str_contains($light, "RegisterPropertyInteger('LightType'"), 'Leuchtmittel-/Dimmart-Auswahl fehlt');
 check(str_contains($light, 'LED_SPOT_MIN_OUTPUT = 30'), '30%-Mindestwert für 230-V-LED-Spots fehlt');

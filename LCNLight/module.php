@@ -61,6 +61,7 @@ class LCNLight extends IPSModuleStrict
         // Dient zur sicheren Erkennung externer GT8/LCN-Änderungen ohne Annahmen
         // über den undokumentierten Inhalt von MessageSink-$Data.
         $this->RegisterAttributeInteger('LastNativeIntensity', -1);
+        $this->RegisterAttributeInteger('LastNativeStatus', -1);
 
         $this->EnsureVariables();
         $this->SetVisualizationType(1);
@@ -122,7 +123,8 @@ class LCNLight extends IPSModuleStrict
             'LastLevel' => 0,
             'LastOn' => false,
             'LastFeedbackTimestamp' => 0,
-            'LastNativeIntensity' => -1
+            'LastNativeIntensity' => -1,
+            'LastNativeStatus' => -1
         ];
         foreach ($defaults as $name => $default) {
             if (!property_exists($data->attributes, $name)) {
@@ -171,12 +173,19 @@ class LCNLight extends IPSModuleStrict
             $this->WriteAttributeInteger('ActiveIntensityVariable', $intensityVariable);
         }
 
-        // STATUS is intentionally not used. A second LCN status value caused the
-        // previous 5-second fallback and can describe a transient/ramp state rather
-        // than the actual output intensity. One source of truth: Intensity only.
-        $this->WriteAttributeInteger('ActiveStatusVariable', 0);
+        // The native LCN output exposes a separate Status variable next to Intensity.
+        // It is resolved only as an exact sibling of the explicitly selected Intensity
+        // variable, so it cannot accidentally point to another LCN module/output.
+        $statusVariable = $this->ResolveNativeStatusVariable($intensityVariable);
+        if ($statusVariable > 0) {
+            $this->RegisterReference($statusVariable);
+            $this->RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE);
+            $this->WriteAttributeInteger('ActiveStatusVariable', $statusVariable);
+        } else {
+            $this->WriteAttributeInteger('ActiveStatusVariable', 0);
+        }
 
-        $this->UpdateSummary($intensityVariable);
+        $this->UpdateSummary($intensityVariable, $statusVariable);
         $this->UpdateModuleStatus($sendModule, $configuredFeedback, $intensityVariable);
 
         // All instances keep the timer alive; PollExternalStatus() elects exactly one
@@ -192,6 +201,7 @@ class LCNLight extends IPSModuleStrict
         } else {
             $this->WriteAttributeBoolean('FeedbackValid', false);
             $this->WriteAttributeInteger('LastNativeIntensity', -1);
+            $this->WriteAttributeInteger('LastNativeStatus', -1);
         }
     }
 
@@ -202,32 +212,16 @@ class LCNLight extends IPSModuleStrict
         }
 
         $intensityID = $this->ReadAttributeInteger('ActiveIntensityVariable');
-        if ($intensityID <= 0 || $SenderID !== $intensityID || !IPS_VariableExists($intensityID)) {
+        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
+        if ($SenderID !== $intensityID && $SenderID !== $statusID) {
             return;
         }
 
-        // WICHTIG: Der Inhalt von $Data bei VM_UPDATE ist laut Symcon nicht
-        // dokumentiert. Daher werden keine positionsabhängigen Datenfelder ausgewertet.
-        // Stattdessen lesen wir bei jeder Meldung den realen aktuellen Wert der
-        // nativen LCN-Intensity-Variable. Nur eine echte Änderung dieses Rohwerts
-        // wird übernommen. Dadurch werden GT8-/LCN-Änderungen sofort erkannt,
-        // unveränderte/stale Wiederholungen können einen lokalen Schaltbefehl aber
-        // nicht einige Sekunden später wieder zurücksetzen.
-        try {
-            $rawLevel = $this->NormalizeLevel(GetValue($intensityID));
-        } catch (Throwable $e) {
-            $this->SendDebug('Feedback', 'Native INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
-            return;
-        }
-
-        $lastRaw = $this->ReadAttributeInteger('LastNativeIntensity');
-        if ($lastRaw === $rawLevel) {
-            $this->SendDebug('Feedback', sprintf('INTENSITY unverändert bei %d%% - Wiederholung ignoriert.', $rawLevel), 0);
-            return;
-        }
-
-        $this->WriteAttributeInteger('LastNativeIntensity', $rawLevel);
-        $this->ApplyFeedbackLevel($rawLevel, $TimeStamp);
+        // Do not interpret $Data. For every update of either native LCN output
+        // variable, read Status + Intensity directly from Symcon. This is crucial
+        // for external GT8/LCN commands where Status may change although Intensity
+        // remains 0 or is reported later.
+        $this->SyncFeedback();
     }
 
     public function RequestAction(string $Ident, mixed $Value): void
@@ -514,15 +508,75 @@ class LCNLight extends IPSModuleStrict
             return;
         }
 
+        $statusID = $this->ReadAttributeInteger('ActiveStatusVariable');
+        $hasStatus = $statusID > 0 && IPS_VariableExists($statusID);
+
         try {
-            $level = $this->NormalizeLevel(GetValue($intensityID));
-            $variable = IPS_GetVariable($intensityID);
-            $timestamp = (int) ($variable['VariableUpdated'] ?? time());
-            $this->WriteAttributeInteger('LastNativeIntensity', $level);
-            $this->ApplyFeedbackLevel($level, $timestamp);
+            $lcnLevel = $this->NormalizeLevel(GetValue($intensityID));
+            $intensityInfo = IPS_GetVariable($intensityID);
+            $intensityUpdated = (int) ($intensityInfo['VariableUpdated'] ?? 0);
+
+            $statusValue = false;
+            $statusUpdated = 0;
+            if ($hasStatus) {
+                $statusValue = (bool) GetValue($statusID);
+                $statusInfo = IPS_GetVariable($statusID);
+                $statusUpdated = (int) ($statusInfo['VariableUpdated'] ?? 0);
+            }
+
+            $latestUpdated = max($intensityUpdated, $statusUpdated);
+            $watermark = $this->ReadAttributeInteger('LastFeedbackTimestamp');
+
+            // A local Symcon command mirrors its expected state immediately and sets
+            // LastFeedbackTimestamp. Native values older than that command are stale
+            // and must not undo the local state a few seconds later. As soon as LCN
+            // supplies a newer update (including an external GT8 command), it wins.
+            if ($latestUpdated > 0 && $watermark > 0 && $latestUpdated < $watermark) {
+                $this->SendDebug(
+                    'Feedback',
+                    sprintf('Veraltete native Rückmeldung ignoriert (native=%d, watermark=%d).', $latestUpdated, $watermark),
+                    0
+                );
+                return;
+            }
+
+            // Exact native Status is the preferred EIN/AUS source. If Status and
+            // Intensity arrive at different times, the newer source wins. On equal
+            // timestamps an active Status OR a positive Intensity means EIN.
+            if ($hasStatus) {
+                if ($statusUpdated > $intensityUpdated) {
+                    $on = $statusValue;
+                } elseif ($intensityUpdated > $statusUpdated) {
+                    $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
+                } else {
+                    $on = $statusValue || $this->IsLCNLevelEffectivelyOn($lcnLevel);
+                }
+            } else {
+                $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
+            }
+
+            // Do not let a repeated, unchanged native state overwrite the optimistic
+            // local state after a Symcon command. This was the original 5-second
+            // fallback problem. A real GT8/LCN change modifies Status and/or Intensity
+            // and therefore changes this raw pair immediately.
+            $rawStatus = $hasStatus ? ($statusValue ? 1 : 0) : -1;
+            $lastNativeIntensity = $this->ReadAttributeInteger('LastNativeIntensity');
+            $lastNativeStatus = $this->ReadAttributeInteger('LastNativeStatus');
+            if ($lastNativeIntensity === $lcnLevel && $lastNativeStatus === $rawStatus) {
+                $this->SendDebug(
+                    'Feedback',
+                    sprintf('Native Rückmeldung unverändert (STATUS=%d, INTENSITY=%d%%) - ignoriert.', $rawStatus, $lcnLevel),
+                    0
+                );
+                return;
+            }
+
+            $this->ApplyCombinedFeedback($on, $lcnLevel, $latestUpdated > 0 ? $latestUpdated : time());
+            $this->WriteAttributeInteger('LastNativeIntensity', $lcnLevel);
+            $this->WriteAttributeInteger('LastNativeStatus', $rawStatus);
         } catch (Throwable $e) {
             $this->WriteAttributeBoolean('FeedbackValid', false);
-            $this->SendDebug('SyncFeedback', 'INTENSITY nicht lesbar: ' . $e->getMessage(), 0);
+            $this->SendDebug('SyncFeedback', 'Native LCN-Rückmeldung nicht lesbar: ' . $e->getMessage(), 0);
         }
     }
 
@@ -676,6 +730,7 @@ class LCNLight extends IPSModuleStrict
 
     private function ApplyLocalPowerState(bool $State): void
     {
+        $this->WriteAttributeInteger('LastFeedbackTimestamp', time());
         $this->SetVariableIfChanged('Status', $State);
 
         if ($this->ReadPropertyBoolean('Dimmable')) {
@@ -695,6 +750,42 @@ class LCNLight extends IPSModuleStrict
 
         $this->WriteAttributeBoolean('LastOn', $State);
         $this->WriteAttributeBoolean('FeedbackValid', true);
+        $this->PublishVisualizationState();
+    }
+
+    private function ApplyCombinedFeedback(bool $On, int $LCNLevel, int $Timestamp): void
+    {
+        $lcnLevel = max(0, min(100, $LCNLevel));
+        $visualLevel = $this->MapLCNToVisualLevel($lcnLevel);
+
+        $this->SetVariableIfChanged('Status', $On);
+        if ($this->ReadPropertyBoolean('Dimmable')) {
+            if (!$On) {
+                $this->SetVariableIfChanged('Brightness', 0);
+            } elseif ($this->IsLCNLevelEffectivelyOn($lcnLevel)) {
+                // A real usable intensity is available: update the slider.
+                $this->SetVariableIfChanged('Brightness', $visualLevel);
+                $this->WriteAttributeInteger('LastLevel', $visualLevel);
+            }
+            // If native Status says EIN while Intensity is still 0/stale, keep the
+            // last displayed brightness instead of falsely forcing it to 0.
+        }
+
+        $this->WriteAttributeBoolean('LastOn', $On);
+        $this->WriteAttributeBoolean('FeedbackValid', true);
+        $this->WriteAttributeInteger('LastFeedbackTimestamp', $Timestamp > 0 ? $Timestamp : time());
+
+        $this->SendDebug(
+            'Feedback',
+            sprintf(
+                'Native LCN: STATUS=%s, INTENSITY=%d%% -> %s / Visu=%d%%',
+                $this->ReadAttributeInteger('ActiveStatusVariable') > 0 ? 'verwendet' : 'nicht vorhanden',
+                $lcnLevel,
+                $On ? 'EIN' : 'AUS',
+                $visualLevel
+            ),
+            0
+        );
         $this->PublishVisualizationState();
     }
 
@@ -739,6 +830,7 @@ class LCNLight extends IPSModuleStrict
      */
     private function ApplyLocalDimmingState(int $VisualLevel, int $LCNLevel): void
     {
+        $this->WriteAttributeInteger('LastFeedbackTimestamp', time());
         $visualLevel = max(0, min(100, $VisualLevel));
         $lcnLevel = max(0, min(100, $LCNLevel));
         $on = $this->IsLCNLevelEffectivelyOn($lcnLevel);
@@ -900,6 +992,47 @@ class LCNLight extends IPSModuleStrict
         return 0;
     }
 
+    private function ResolveNativeStatusVariable(int $IntensityVariableID): int
+    {
+        if ($IntensityVariableID <= 0 || !IPS_VariableExists($IntensityVariableID)) {
+            return 0;
+        }
+
+        $object = IPS_GetObject($IntensityVariableID);
+        $parentID = (int) ($object['ParentID'] ?? 0);
+        if ($parentID <= 0 || !IPS_InstanceExists($parentID)) {
+            return 0;
+        }
+
+        // Only the Status variable of the exact same native LCN output instance is
+        // accepted. This avoids the splitter/output mix-up seen in other modules.
+        foreach (['Status', 'STATUS', 'status'] as $ident) {
+            $id = @IPS_GetObjectIDByIdent($ident, $parentID);
+            if (is_int($id) && $id > 0 && IPS_VariableExists($id)) {
+                $variable = IPS_GetVariable($id);
+                if ((int) ($variable['VariableType'] ?? -1) === 0) {
+                    return $id;
+                }
+            }
+        }
+
+        foreach (IPS_GetChildrenIDs($parentID) as $childID) {
+            if (!IPS_VariableExists($childID)) {
+                continue;
+            }
+            $variable = IPS_GetVariable($childID);
+            if ((int) ($variable['VariableType'] ?? -1) !== 0) {
+                continue;
+            }
+            $child = IPS_GetObject($childID);
+            if (strtolower((string) ($child['ObjectName'] ?? '')) === 'status') {
+                return (int) $childID;
+            }
+        }
+
+        return 0;
+    }
+
     private function IsValidNativeIntensityVariable(int $VariableID): bool
     {
         if ($VariableID <= 0 || !IPS_VariableExists($VariableID)) {
@@ -1052,7 +1185,7 @@ class LCNLight extends IPSModuleStrict
         }
     }
 
-    private function UpdateSummary(int $IntensityVariable): void
+    private function UpdateSummary(int $IntensityVariable, int $StatusVariable = 0): void
     {
         $summary = sprintf(
             '%s%d · Ausgang %d%s',
@@ -1064,6 +1197,9 @@ class LCNLight extends IPSModuleStrict
 
         if ($IntensityVariable > 0) {
             $summary .= ' · INTENSITY #' . $IntensityVariable;
+            if ($StatusVariable > 0) {
+                $summary .= ' · STATUS #' . $StatusVariable;
+            }
         } else {
             $summary .= ' · Rückmeldung manuell wählen';
         }
