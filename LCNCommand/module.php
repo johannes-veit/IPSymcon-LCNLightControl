@@ -200,7 +200,7 @@ class LCNCommand extends IPSModuleStrict
 
     public function RequestAction(string $Ident, mixed $Value): void
     {
-        if ($Ident==='RefreshGarage' && $Value===true) { $this->RefreshGarageStatus(true); return; }
+        if ($Ident==='RefreshGarage' && $Value===true) { $this->RefreshGarage(true); return; }
         if ($Ident !== 'Trigger') {
             throw new InvalidArgumentException('Unbekannte Aktion: ' . $Ident);
         }
@@ -217,7 +217,7 @@ class LCNCommand extends IPSModuleStrict
         // Send the original LCN command FIRST. Optional RGB work cannot delay
         // or change its result, and is never queued for later execution.
         try { return $this->TriggerLCN(); }
-        finally { $this->QueueGarageOff(); }
+        finally { try { $this->QueueGarageOff(); } catch (Throwable $e) { $this->SendDebug('RGB Garage',$e->getMessage(),0); } }
     }
 
     private function TriggerLCN(): bool
@@ -391,7 +391,9 @@ class LCNCommand extends IPSModuleStrict
 
     /** One read on tile opening / changed feedback; never a recurring poll.
      * In a signal phase the amp snapshot is the only status source. */
-    public function RefreshGarageStatus(bool $Force=false): void
+    public function RefreshGarageStatus(): void { $this->RefreshGarage(false); }
+
+    private function RefreshGarage(bool $Force): void
     {
         $this->SetTimerInterval('GarageRefresh',0);
         $garage=$this->GetGarageAmpel();$rgb=$this->GetGarageRGB();
