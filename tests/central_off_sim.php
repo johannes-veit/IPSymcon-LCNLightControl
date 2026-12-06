@@ -21,7 +21,7 @@ function JVWL_CentralOff($rgb,$id){global $queued,$queueMode,$order;$order[]='rg
 function JVWL_GetCentralLightingState($rgb,$id){global $rgbState;return $rgbState;}
 function JVWL_RefreshCentralStatus($rgb,$id){global $probes;$probes++;}
 function JVWL_InvalidateCentralStatus($rgb,$id){global $invalidations;$invalidations++;}
-function LCN_SendCommand(...$args){global $commands,$lcnResult,$order;$order[]='lcn';$commands[]=$args;return $lcnResult;}
+function LCN_SendCommand(...$args){global $commands,$lcnResult,$order;$order[]='lcn';$commands[]=$args;if($lcnResult==='throw')throw new RuntimeException('LCN unavailable');return $lcnResult;}
 function check($ok,$msg){global $count;$count++;if(!$ok)throw new RuntimeException($msg);}
 require __DIR__.'/../LCNCommand/module.php';
 $m=new LCNCommand();$method=new ReflectionMethod($m,'GetMemberInfo');
@@ -51,4 +51,25 @@ check($invalidations===1&&$m->timers['GarageRefresh']===400,'connection invalida
 $rgbState=-1;$m->RefreshGarageStatus();check($probes===1&&$m->timers['GarageRefresh']===0,'one read then stops');
 $rgbState=0;$m->RefreshGarageStatus();check($probes===1,'known state no poll');
 $garageState=1;$m->RefreshGarageStatus();check($probes===1,'active amp no probe');
+// Exhaustively check all LCN tables/keys, correct and absent RGB, and send failures.
+foreach(['A','B','C','D','a',' c ','invalid'] as $table)
+foreach(range(0,9) as $key)
+foreach([0,44345,99999] as $sender)
+foreach([0,59684] as $amp)
+foreach([true,false,'throw'] as $lcn)
+foreach(['ok','reject','throw'] as $rgbMode){
+ $m=new LCNCommand();$m->p=['Table'=>$table,'Key'=>$key,'SendModule'=>$sender,'GarageAmpelInstance'=>$amp];
+ $commands=[];$queued=0;$order=[];$lcnResult=$lcn;$queueMode=$rgbMode;
+ $valid=$sender===44345&&$key>=1&&$key<=8;
+ check($m->Trigger()===($valid&&$lcn===true),'preserve LCN result');
+ check(count($commands)===(int)$valid,'exactly one original command or none');
+ if($valid){
+  $normalized=strtoupper(trim($table));if(!in_array($normalized,['A','B','C','D'],true))$normalized='A';
+  $t='----';$t[strpos('ABCD',$normalized)]='K';$bits='00000000';$bits[$key-1]='1';
+  check($commands[0]===[44345,'TS',$t.$bits],'exact TS payload');
+ }
+ check($queued===(int)($amp===59684),'optional RGB isolated');
+ check($order===array_merge($valid?['lcn']:[],$amp===59684?['rgb']:[]),'no RGB call precedes LCN');
+ check(($m->a['FeedbackSerial']??0)===(int)($valid&&$lcn===true),'LCN success feedback unchanged');
+}
 echo "LCN checks: $count\n";
