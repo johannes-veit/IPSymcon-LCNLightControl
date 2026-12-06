@@ -8,6 +8,8 @@ class LCNCommand extends IPSModuleStrict
     private const STATUS_INACTIVE = 104;
     private const MSG_VARIABLE_UPDATE = 10603;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
+    private const GARAGE_AMPEL_MODULE_ID = '{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
+    private const GARAGE_GATE_MODULE_ID = '{8193BC5B-9A6A-48A3-A70C-B69A73472328}';
     private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 
     public function Create(): void
@@ -15,6 +17,7 @@ class LCNCommand extends IPSModuleStrict
         parent::Create();
 
         $this->RegisterPropertyInteger('SendModule', 0);
+        $this->RegisterPropertyInteger('GarageAmpelInstance', 0);
         $this->RegisterPropertyString('Table', 'A');
         $this->RegisterPropertyInteger('Key', 1);
 
@@ -107,6 +110,18 @@ class LCNCommand extends IPSModuleStrict
             }
         }
 
+        $garage = $this->GetGarageAmpel();
+        if ($garage > 0) {
+            $this->RegisterReference($garage);
+            foreach ($this->GetGarageStatusIDs($garage) as $statusID) {
+                if (!in_array($statusID, $observedStatus, true)) {
+                    $observedStatus[] = $statusID;
+                    $this->RegisterReference($statusID);
+                    $this->RegisterMessage($statusID, self::MSG_VARIABLE_UPDATE);
+                }
+            }
+        }
+
         $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
         $this->WriteAttributeString('ObservedStatusVariables', $this->EncodeIDs($observedStatus));
         $this->WriteAttributeString('ObservedMemberInstances', $this->EncodeIDs($observedMembers));
@@ -157,6 +172,9 @@ class LCNCommand extends IPSModuleStrict
      */
     public function Trigger(): bool
     {
+        // RGB request is independent of LCN success. It only queues work in the
+        // existing garage watchdog and never invokes the gate or raw WLED APIs.
+        $this->QueueGarageOff();
         $sendModule = $this->ReadPropertyInteger('SendModule');
         if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
             $this->SendDebug('Trigger', 'Ungültiges LCN-Sendemodul.', 0);
@@ -279,7 +297,60 @@ class LCNCommand extends IPSModuleStrict
                 'state' => in_array($state, [-1, 0, 1], true) ? $state : -1
             ];
         }
+        if ($this->ReadPropertyInteger('GarageAmpelInstance') > 0) {
+            $garage = $this->GetGarageAmpel();
+            $state = -1;
+            $note = '';
+            if ($garage > 0) {
+                try {
+                    $state = (int) JVGA_GetCentralLightingState($garage);
+                    $statusID = IPS_GetObjectIDByIdent('CentralOffStatus', $garage);
+                    if (IPS_VariableExists($statusID)) $note = (string) GetValue($statusID);
+                } catch (Throwable $e) {
+                    $this->SendDebug('RGB Garage', $e->getMessage(), 0);
+                }
+            }
+            $result[] = ['id'=>$garage, 'name'=>'RGB Garage', 'state'=>in_array($state,[-1,0,1],true)?$state:-1,
+                'garage'=>true, 'note'=>$note];
+        }
         return $result;
+    }
+
+    private function GetGarageAmpel(): int
+    {
+        $id = $this->ReadPropertyInteger('GarageAmpelInstance');
+        if ($id <= 0 || !IPS_InstanceExists($id)) return 0;
+        $instance = IPS_GetInstance($id);
+        return strtoupper((string)($instance['ModuleInfo']['ModuleID']??''))===self::GARAGE_AMPEL_MODULE_ID ? $id : 0;
+    }
+
+    private function GetGarageStatusIDs(int $garage): array
+    {
+        $ids = [];
+        foreach (['AmpelStatus','CentralOffStatus'] as $ident) {
+            try { $ids[] = IPS_GetObjectIDByIdent($ident,$garage); } catch (Throwable $e) {}
+        }
+        foreach (['PowerVariable','RearPowerVariable','SignalVariable'] as $property) {
+            try { $ids[] = (int) IPS_GetProperty($garage,$property); } catch (Throwable $e) {}
+        }
+        try {
+            if ((int)IPS_GetProperty($garage,'SignalVariable')===0) {
+                $gates = IPS_GetInstanceListByModuleID(self::GARAGE_GATE_MODULE_ID);
+                if (count($gates)===1) $ids[] = IPS_GetObjectIDByIdent('Signal',(int)$gates[0]);
+            }
+        } catch (Throwable $e) {}
+        return array_values(array_unique(array_filter($ids,static fn($id)=>$id>0&&IPS_VariableExists($id))));
+    }
+
+    private function QueueGarageOff(): void
+    {
+        $garage = $this->GetGarageAmpel();
+        if ($garage<=0) return;
+        try {
+            if (!JVGA_QueueCentralOff($garage)) $this->SendDebug('RGB Garage','Zentral AUS nicht angenommen',0);
+        } catch (Throwable $e) {
+            $this->SendDebug('RGB Garage','Zentral AUS nicht verfügbar: '.$e->getMessage(),0);
+        }
     }
 
     private function IsLCNLightInstance(int $InstanceID): bool
