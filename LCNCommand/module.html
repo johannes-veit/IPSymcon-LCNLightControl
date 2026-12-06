@@ -255,8 +255,8 @@
             var status = document.createElement('span');
             status.className = 'member-state';
             status.textContent = current === 1 ? 'AN' : (current === 0 ? 'AUS' : '?');
-            if (item.garage && item.note === 'AUS wartet') status.textContent = 'AUS wartet';
-            if (item.garage && item.note === 'AUS nicht bestätigt') status.title = item.note;
+            if (item.garage && item.note === 'AUS nach Ampel') status.textContent = 'AUS nach Ampel';
+            if (item.garage && item.note === 'AUS nicht bestätigt') status.textContent = 'Nicht bestätigt';
 
             row.appendChild(dot);
             row.appendChild(name);
@@ -311,6 +311,9 @@
     };
 
     render(state);
+    if ((state.members || []).some(function(item){return item && item.garage;}) && typeof requestAction === 'function') {
+        try { requestAction('RefreshGarage', true); } catch (e) { /* unknown remains visible */ }
+    }
 }());
 
 function handleMessage(message) {
