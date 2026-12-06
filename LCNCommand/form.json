@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "Universeller LCN-Zentralbefehl ohne Ausgang und ohne eigene Statusvariable. Geeignet z. B. für ein bereits in LCN-Pro programmiertes 'Zentral AUS'."
+      "caption": "Universeller LCN-Zentralbefehl ohne Ausgang und ohne eigene Statusvariable. Geeignet z. B. für ein bereits in LCN-Pro programmiertes 'Zentral AUS'. Optional kann zusätzlich die JV-Garagenbeleuchtung eingebunden werden."
     },
     {
       "type": "SelectInstance",
@@ -54,6 +54,11 @@
           "caption": "Die Kachel listet automatisch alle vorhandenen 'LCN Licht'-Instanzen mit ihrem aktuellen AN/AUS-Status auf. Eine manuelle Auswahl ist nicht erforderlich. Der Zentralbefehl schaltet diese Instanzen nicht direkt; er sendet weiterhin nur den konfigurierten LCN-Tastendruck."
         }
       ]
+    },
+    {
+      "type": "SelectInstance",
+      "name": "GarageAmpelInstance",
+      "caption": "RGB Garage (optional: Ampelsteuerung für Zentral AUS)"
     }
   ],
   "actions": [
