@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+class IPSModuleStrict {
+ public int $InstanceID=48277; public array $p=['SendModule'=>44345,'Table'=>'A','Key'=>2,'GarageAmpelInstance'=>59684],$a=[];
+ public function ReadPropertyInteger($n){return $this->p[$n]??0;} public function ReadPropertyString($n){return $this->p[$n]??'';}
+ public function ReadAttributeInteger($n){return $this->a[$n]??0;} public function WriteAttributeInteger($n,$v){$this->a[$n]=$v;}
+ public function SendDebug(...$args){} public function UpdateVisualizationValue($p){}
+}
+const LIGHT='{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';const AMPEL='{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
+$commands=[];$queued=0;$queueMode='ok';$lcnResult=true;$garageState=0;$count=0;
+function IPS_InstanceExists($id){return in_array($id,[44345,59684,10001,10002],true);}
+function IPS_GetInstance($id){return ['ModuleInfo'=>['ModuleID'=>$id===59684?AMPEL:LIGHT]];}
+function IPS_GetInstanceListByModuleID($id){return $id===LIGHT?[10002,10001]:[];}
+function IPS_GetName($id){return [48277=>'alle Lichter aus',10001=>'EG Küche',10002=>'OG Bad'][$id]??'Ampel';}
+function LCL_GetPowerState($id){return $id===10001?1:0;}
+function IPS_GetObjectIDByIdent($ident,$id){return 90001;} function IPS_VariableExists($id){return true;} function GetValue($id){return '';}
+function JVGA_GetCentralLightingState($id){global $garageState;return $garageState;}
+function JVGA_QueueCentralOff($id){global $queued,$queueMode;$queued++;if($queueMode==='throw')throw new RuntimeException('unavailable');return $queueMode==='ok';}
+function LCN_SendCommand(...$args){global $commands,$lcnResult;$commands[]=$args;return $lcnResult;}
+function check($ok,$msg){global $count;$count++;if(!$ok)throw new RuntimeException($msg);}
+require __DIR__.'/../LCNCommand/module.php';
+$m=new LCNCommand();$method=new ReflectionMethod($m,'GetMemberInfo');
+foreach([0,59684,10001,99999] as $amp)foreach(['ok','reject','throw'] as $mode)foreach([false,true] as $result){
+ $m->p['GarageAmpelInstance']=$amp;$queueMode=$mode;$lcnResult=$result;$before=count($commands);$q=$queued;
+ check($m->Trigger()===$result,'LCN return unchanged');
+ check(count($commands)===$before+1 && end($commands)===[44345,'TS','K---01000000'],'exact A2 impulse');
+ check($queued===$q+(int)($amp===59684),'optional RGB only on correct instance');
+ $members=$method->invoke($m);
+ check($members[0]['name']==='EG Küche' && $members[0]['state']===1 && $members[1]['name']==='OG Bad','existing members intact');
+ check(count($members)===($amp>0?3:2),'optional row count');
+ if($amp>0)check(end($members)['name']==='RGB Garage','garage at bottom');
+}
+$m->p['GarageAmpelInstance']=59684;
+foreach([-1,0,1] as $state){$garageState=$state;$list=$method->invoke($m);check(end($list)['state']===$state,'garage states');}
+echo "LCN checks: $count\n";
