@@ -1,0 +1,13 @@
+name: Central OFF simulation
+on:
+  push:
+    branches: [central-off-rgb]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: php -l LCNCommand/module.php && php tests/central_off_sim.php
