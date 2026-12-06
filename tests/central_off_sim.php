@@ -3,15 +3,17 @@ declare(strict_types=1);
 class IPSModuleStrict {
  public int $InstanceID=48277; public array $p=['SendModule'=>44345,'Table'=>'A','Key'=>2,'GarageAmpelInstance'=>59684],$a=[];
  public function ReadPropertyInteger($n){return $this->p[$n]??0;} public function ReadPropertyString($n){return $this->p[$n]??'';}
+ public int $refreshes=0; public function ReadAttributeString($n){return $this->a[$n]??'[]';}
  public function ReadAttributeInteger($n){return $this->a[$n]??0;} public function WriteAttributeInteger($n,$v){$this->a[$n]=$v;}
- public function SendDebug(...$args){} public function UpdateVisualizationValue($p){}
+ public function SendDebug(...$args){} public function UpdateVisualizationValue($p){$this->refreshes++;}
 }
 const LIGHT='{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';const AMPEL='{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
 $commands=[];$queued=0;$queueMode='ok';$lcnResult=true;$garageState=0;$count=0;
-function IPS_InstanceExists($id){return in_array($id,[44345,59684,10001,10002],true);}
-function IPS_GetInstance($id){return ['ModuleInfo'=>['ModuleID'=>$id===59684?AMPEL:LIGHT]];}
+function IPS_InstanceExists($id){return in_array($id,[44345,59684,10001,10002,12345,12346,12347],true);}
+function IPS_GetInstance($id){return ['ModuleInfo'=>['ModuleID'=>$id===59684?AMPEL:LIGHT],'ConnectionID'=>in_array($id,[12345,12346],true)?12347:0];}
 function IPS_GetInstanceListByModuleID($id){return $id===LIGHT?[10002,10001]:[];}
 function IPS_GetName($id){return [48277=>'alle Lichter aus',10001=>'EG Küche',10002=>'OG Bad'][$id]??'Ampel';}
+function IPS_GetProperty($id,$name){return ['PowerVariable'=>29605,'RearPowerVariable'=>16055][$name]??0;} function IPS_GetParent($id){return $id===29605?12345:12346;}
 function LCL_GetPowerState($id){return $id===10001?1:0;}
 function IPS_GetObjectIDByIdent($ident,$id){return 90001;} function IPS_VariableExists($id){return true;} function GetValue($id){return '';}
 function JVGA_GetCentralLightingState($id){global $garageState;return $garageState;}
@@ -32,4 +34,11 @@ foreach([0,59684,10001,99999] as $amp)foreach(['ok','reject','throw'] as $mode)f
 }
 $m->p['GarageAmpelInstance']=59684;
 foreach([-1,0,1] as $state){$garageState=$state;$list=$method->invoke($m);check(end($list)['state']===$state,'garage states');}
+$c=new ReflectionMethod($m,'GetGarageConnectionIDs');
+check($c->invoke($m,59684)===[59684,12345,12347,12346],'connection hierarchy unique');
+$m->a['ObservedGarageConnections']='[59684,12345,12346,12347]';
+$n=$m->refreshes;$m->MessageSink(time(),12347,10505,[]);
+check($m->refreshes===$n+1,'connection failure/recovery triggers status refresh');
+$m->MessageSink(time(),44345,10505,[]);
+check($m->refreshes===$n+1,'unrelated connection ignored');
 echo "LCN checks: $count\n";
