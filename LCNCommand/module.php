@@ -7,6 +7,7 @@ class LCNCommand extends IPSModuleStrict
     private const STATUS_ACTIVE = 102;
     private const STATUS_INACTIVE = 104;
     private const MSG_VARIABLE_UPDATE = 10603;
+    private const MSG_INSTANCE_STATUS = 10505;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
     private const GARAGE_AMPEL_MODULE_ID = '{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
     private const GARAGE_GATE_MODULE_ID = '{8193BC5B-9A6A-48A3-A70C-B69A73472328}';
@@ -28,6 +29,7 @@ class LCNCommand extends IPSModuleStrict
 
         $this->RegisterAttributeString('ObservedStatusVariables', '[]');
         $this->RegisterAttributeString('ObservedMemberInstances', '[]');
+        $this->RegisterAttributeString('ObservedGarageConnections', '[]');
         $this->RegisterAttributeInteger('FeedbackSerial', 0);
 
         $this->SetVisualizationType(1);
@@ -57,6 +59,7 @@ class LCNCommand extends IPSModuleStrict
         $defaults = [
             'ObservedStatusVariables' => '[]',
             'ObservedMemberInstances' => '[]',
+            'ObservedGarageConnections' => '[]',
             'FeedbackSerial' => 0
         ];
         foreach ($defaults as $name => $default) {
@@ -110,6 +113,7 @@ class LCNCommand extends IPSModuleStrict
             }
         }
 
+        $garageConnections = [];
         $garage = $this->GetGarageAmpel();
         if ($garage > 0) {
             $this->RegisterReference($garage);
@@ -120,7 +124,14 @@ class LCNCommand extends IPSModuleStrict
                     $this->RegisterMessage($statusID, self::MSG_VARIABLE_UPDATE);
                 }
             }
+            foreach ($this->GetGarageConnectionIDs($garage) as $connectionID) {
+                try {
+                    $this->RegisterMessage($connectionID,self::MSG_INSTANCE_STATUS);
+                    $garageConnections[]=$connectionID;
+                } catch (Throwable $e) { $this->SendDebug('RGB Garage',$e->getMessage(),0); }
+            }
         }
+        $this->WriteAttributeString('ObservedGarageConnections',$this->EncodeIDs($garageConnections));
 
         $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
         $this->WriteAttributeString('ObservedStatusVariables', $this->EncodeIDs($observedStatus));
@@ -147,6 +158,10 @@ class LCNCommand extends IPSModuleStrict
             return;
         }
 
+        if ($Message === self::MSG_INSTANCE_STATUS) {
+            if (in_array($SenderID,$this->DecodeIDs($this->ReadAttributeString('ObservedGarageConnections')),true)) $this->RefreshVisualization();
+            return;
+        }
         if ($Message !== self::MSG_VARIABLE_UPDATE) {
             return;
         }
@@ -318,10 +333,12 @@ class LCNCommand extends IPSModuleStrict
 
     private function GetGarageAmpel(): int
     {
-        $id = $this->ReadPropertyInteger('GarageAmpelInstance');
-        if ($id <= 0 || !IPS_InstanceExists($id)) return 0;
-        $instance = IPS_GetInstance($id);
-        return strtoupper((string)($instance['ModuleInfo']['ModuleID']??''))===self::GARAGE_AMPEL_MODULE_ID ? $id : 0;
+        try {
+            $id = $this->ReadPropertyInteger('GarageAmpelInstance');
+            if ($id <= 0 || !IPS_InstanceExists($id)) return 0;
+            $instance = IPS_GetInstance($id);
+            return strtoupper((string)($instance['ModuleInfo']['ModuleID']??''))===self::GARAGE_AMPEL_MODULE_ID ? $id : 0;
+        } catch (Throwable $e) { return 0; }
     }
 
     private function GetGarageStatusIDs(int $garage): array
@@ -340,6 +357,23 @@ class LCNCommand extends IPSModuleStrict
             }
         } catch (Throwable $e) {}
         return array_values(array_unique(array_filter($ids,static fn($id)=>$id>0&&IPS_VariableExists($id))));
+    }
+
+    private function GetGarageConnectionIDs(int $garage): array
+    {
+        $ids=[$garage];
+        foreach (['PowerVariable','RearPowerVariable'] as $property) {
+            try {
+                $var=(int)IPS_GetProperty($garage,$property);
+                if (!IPS_VariableExists($var)) continue;
+                $id=IPS_GetParent($var);$seen=[];
+                while ($id>0 && IPS_InstanceExists($id) && !isset($seen[$id])) {
+                    $seen[$id]=true;$ids[]=$id;
+                    $id=(int)(IPS_GetInstance($id)['ConnectionID']??0);
+                }
+            } catch (Throwable $e) {}
+        }
+        return array_values(array_unique($ids));
     }
 
     private function QueueGarageOff(): void
@@ -393,6 +427,11 @@ class LCNCommand extends IPSModuleStrict
                 // Bereits entfernt.
             }
         }
+
+        foreach ($this->DecodeIDs($this->ReadAttributeString('ObservedGarageConnections')) as $connectionID) {
+            try { $this->UnregisterMessage($connectionID,self::MSG_INSTANCE_STATUS); } catch (Throwable $e) {}
+        }
+        $this->WriteAttributeString('ObservedGarageConnections','[]');
 
         foreach ($this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances')) as $memberID) {
             try {
