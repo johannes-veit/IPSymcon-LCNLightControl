@@ -10,6 +10,7 @@ class LCNCommand extends IPSModuleStrict
     private const MSG_INSTANCE_STATUS = 10505;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
     private const GARAGE_AMPEL_MODULE_ID = '{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
+    private const GARAGE_RGB_MODULE_ID = '{25C467B7-0A4F-4EBC-BC8B-4A903F50AE49}';
     private const GARAGE_GATE_MODULE_ID = '{8193BC5B-9A6A-48A3-A70C-B69A73472328}';
     private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 
@@ -30,6 +31,9 @@ class LCNCommand extends IPSModuleStrict
         $this->RegisterAttributeString('ObservedStatusVariables', '[]');
         $this->RegisterAttributeString('ObservedMemberInstances', '[]');
         $this->RegisterAttributeString('ObservedGarageConnections', '[]');
+        $this->RegisterAttributeString('ObservedGarageRefresh', '[]');
+        $this->RegisterAttributeString('GarageOffFeedback', '');
+        $this->RegisterTimer('GarageRefresh',0,'LCLC_RefreshGarageStatus($_IPS["TARGET"]);');
         $this->RegisterAttributeInteger('FeedbackSerial', 0);
 
         $this->SetVisualizationType(1);
@@ -60,6 +64,8 @@ class LCNCommand extends IPSModuleStrict
             'ObservedStatusVariables' => '[]',
             'ObservedMemberInstances' => '[]',
             'ObservedGarageConnections' => '[]',
+            'ObservedGarageRefresh' => '[]',
+            'GarageOffFeedback' => '',
             'FeedbackSerial' => 0
         ];
         foreach ($defaults as $name => $default) {
@@ -82,6 +88,8 @@ class LCNCommand extends IPSModuleStrict
         parent::ApplyChanges();
 
         $this->SetVisualizationType(1);
+        $this->SetTimerInterval('GarageRefresh',0);
+        $this->WriteAttributeString('GarageOffFeedback','');
         $this->DetachMessages();
         $this->ResetReferences();
 
@@ -114,10 +122,20 @@ class LCNCommand extends IPSModuleStrict
         }
 
         $garageConnections = [];
+        $garageRefresh=[];
         $garage = $this->GetGarageAmpel();
         if ($garage > 0) {
             $this->RegisterReference($garage);
-            foreach ($this->GetGarageStatusIDs($garage) as $statusID) {
+            $garageRefresh=$this->GetGarageStatusIDs($garage);
+            $garageStatus=$garageRefresh;
+            $rgb=$this->GetGarageRGB();
+            if ($rgb>0) {
+                try {
+                    $diagnose=IPS_GetObjectIDByIdent('Diagnose',$rgb);
+                    if (IPS_VariableExists($diagnose)) $garageStatus[]=$diagnose;
+                } catch (Throwable $e) {}
+            }
+            foreach (array_unique($garageStatus) as $statusID) {
                 if (!in_array($statusID, $observedStatus, true)) {
                     $observedStatus[] = $statusID;
                     $this->RegisterReference($statusID);
@@ -132,6 +150,7 @@ class LCNCommand extends IPSModuleStrict
             }
         }
         $this->WriteAttributeString('ObservedGarageConnections',$this->EncodeIDs($garageConnections));
+        $this->WriteAttributeString('ObservedGarageRefresh',$this->EncodeIDs($garageRefresh));
 
         $this->RegisterMessage($this->InstanceID, self::MSG_OBJECT_NAME_CHANGED);
         $this->WriteAttributeString('ObservedStatusVariables', $this->EncodeIDs($observedStatus));
@@ -159,7 +178,10 @@ class LCNCommand extends IPSModuleStrict
         }
 
         if ($Message === self::MSG_INSTANCE_STATUS) {
-            if (in_array($SenderID,$this->DecodeIDs($this->ReadAttributeString('ObservedGarageConnections')),true)) $this->RefreshVisualization();
+            if (in_array($SenderID,$this->DecodeIDs($this->ReadAttributeString('ObservedGarageConnections')),true)) {
+                $this->RefreshVisualization();
+                $this->SetTimerInterval('GarageRefresh',400);
+            }
             return;
         }
         if ($Message !== self::MSG_VARIABLE_UPDATE) {
@@ -169,11 +191,14 @@ class LCNCommand extends IPSModuleStrict
         $observedStatus = $this->DecodeIDs($this->ReadAttributeString('ObservedStatusVariables'));
         if (in_array($SenderID, $observedStatus, true)) {
             $this->RefreshVisualization();
+            if (($Data[1]??true) && in_array($SenderID,$this->DecodeIDs($this->ReadAttributeString('ObservedGarageRefresh')),true))
+                $this->SetTimerInterval('GarageRefresh',400);
         }
     }
 
     public function RequestAction(string $Ident, mixed $Value): void
     {
+        if ($Ident==='RefreshGarage' && $Value===true) { $this->RefreshGarageStatus(true); return; }
         if ($Ident !== 'Trigger') {
             throw new InvalidArgumentException('Unbekannte Aktion: ' . $Ident);
         }
@@ -187,9 +212,14 @@ class LCNCommand extends IPSModuleStrict
      */
     public function Trigger(): bool
     {
-        // RGB request is independent of LCN success. It only queues work in the
-        // existing garage watchdog and never invokes the gate or raw WLED APIs.
-        $this->QueueGarageOff();
+        // Send the original LCN command FIRST. Optional RGB work cannot delay
+        // or change its result, and is never queued for later execution.
+        try { return $this->TriggerLCN(); }
+        finally { $this->QueueGarageOff(); }
+    }
+
+    private function TriggerLCN(): bool
+    {
         $sendModule = $this->ReadPropertyInteger('SendModule');
         if ($sendModule <= 0 || !IPS_InstanceExists($sendModule)) {
             $this->SendDebug('Trigger', 'Ungültiges LCN-Sendemodul.', 0);
@@ -318,9 +348,17 @@ class LCNCommand extends IPSModuleStrict
             $note = '';
             if ($garage > 0) {
                 try {
-                    $state = (int) JVGA_GetCentralLightingState($garage);
-                    $statusID = IPS_GetObjectIDByIdent('CentralOffStatus', $garage);
-                    if (IPS_VariableExists($statusID)) $note = (string) GetValue($statusID);
+                    $ampState = (int) JVGA_GetCentralLightingState($garage);
+                    $state=$ampState;
+                    if ($ampState===-2) {
+                        $rgb=$this->GetGarageRGB();
+                        $state=$rgb>0?(int)JVWL_GetCentralLightingState($rgb,$garage):-1;
+                    } elseif ($ampState===0) {
+                        $statusID = IPS_GetObjectIDByIdent('CentralOffStatus', $garage);
+                        if (IPS_VariableExists($statusID)&&GetValue($statusID)==='AUS nach Ampel') $note='AUS nach Ampel';
+                    }
+                    if ($note==='' && $state===-1 && $this->ReadAttributeString('GarageOffFeedback')==='AUS nicht bestätigt')
+                        $note='AUS nicht bestätigt';
                 } catch (Throwable $e) {
                     $this->SendDebug('RGB Garage', $e->getMessage(), 0);
                 }
@@ -339,6 +377,28 @@ class LCNCommand extends IPSModuleStrict
             $instance = IPS_GetInstance($id);
             return strtoupper((string)($instance['ModuleInfo']['ModuleID']??''))===self::GARAGE_AMPEL_MODULE_ID ? $id : 0;
         } catch (Throwable $e) { return 0; }
+    }
+
+    private function GetGarageRGB(): int
+    {
+        try {
+            $ids=IPS_GetInstanceListByModuleID(self::GARAGE_RGB_MODULE_ID);
+            return count($ids)===1?(int)$ids[0]:0;
+        } catch (Throwable $e) { return 0; }
+    }
+
+    /** One read on tile opening / changed feedback; never a recurring poll.
+     * In a signal phase the amp snapshot is the only status source. */
+    public function RefreshGarageStatus(bool $Force=false): void
+    {
+        $this->SetTimerInterval('GarageRefresh',0);
+        $garage=$this->GetGarageAmpel();$rgb=$this->GetGarageRGB();
+        if ($garage<=0||$rgb<=0) return;
+        try {
+            if (JVGA_GetCentralLightingState($garage)===-2 &&
+                ($Force || JVWL_GetCentralLightingState($rgb,$garage)===-1)) JVWL_RefreshCentralStatus($rgb,$garage);
+        } catch (Throwable $e) { $this->SendDebug('RGB Garage',$e->getMessage(),0); }
+        $this->RefreshVisualization();
     }
 
     private function GetGarageStatusIDs(int $garage): array
@@ -381,10 +441,15 @@ class LCNCommand extends IPSModuleStrict
         $garage = $this->GetGarageAmpel();
         if ($garage<=0) return;
         try {
-            if (!JVGA_QueueCentralOff($garage)) $this->SendDebug('RGB Garage','Zentral AUS nicht angenommen',0);
+            $rgb=$this->GetGarageRGB();
+            $ok=$rgb>0 && JVWL_CentralOff($rgb,$garage);
+            $this->WriteAttributeString('GarageOffFeedback',$ok?'':'AUS nicht bestätigt');
+            if (!$ok) $this->SendDebug('RGB Garage','Zentral AUS nicht angenommen; keine Wiederholung',0);
         } catch (Throwable $e) {
+            $this->WriteAttributeString('GarageOffFeedback','AUS nicht bestätigt');
             $this->SendDebug('RGB Garage','Zentral AUS nicht verfügbar: '.$e->getMessage(),0);
         }
+        $this->RefreshVisualization();
     }
 
     private function IsLCNLightInstance(int $InstanceID): bool
@@ -432,6 +497,7 @@ class LCNCommand extends IPSModuleStrict
             try { $this->UnregisterMessage($connectionID,self::MSG_INSTANCE_STATUS); } catch (Throwable $e) {}
         }
         $this->WriteAttributeString('ObservedGarageConnections','[]');
+        $this->WriteAttributeString('ObservedGarageRefresh','[]');
 
         foreach ($this->DecodeIDs($this->ReadAttributeString('ObservedMemberInstances')) as $memberID) {
             try {
