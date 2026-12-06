@@ -139,6 +139,7 @@
             border-radius: 50%;
             background: rgba(127,127,127,.50);
         }
+        .member.garage { grid-column: 1 / -1; }
         .member.on .dot { background: #00c7b0; }
         .member.unknown .dot { background: #d49b21; }
         .member-name {
@@ -241,7 +242,7 @@
             var item = list[i] || {};
             var row = document.createElement('div');
             var current = Number(item.state);
-            row.className = 'member ' + (current === 1 ? 'on' : (current === 0 ? 'off' : 'unknown'));
+            row.className = 'member ' + (current === 1 ? 'on' : (current === 0 ? 'off' : 'unknown')) + (item.garage ? ' garage' : '');
 
             var dot = document.createElement('span');
             dot.className = 'dot';
@@ -254,6 +255,8 @@
             var status = document.createElement('span');
             status.className = 'member-state';
             status.textContent = current === 1 ? 'AN' : (current === 0 ? 'AUS' : '?');
+            if (item.garage && item.note === 'AUS wartet') status.textContent = 'AUS wartet';
+            if (item.garage && item.note === 'AUS nicht bestätigt') status.title = item.note;
 
             row.appendChild(dot);
             row.appendChild(name);
