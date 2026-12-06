@@ -179,6 +179,8 @@ class LCNCommand extends IPSModuleStrict
 
         if ($Message === self::MSG_INSTANCE_STATUS) {
             if (in_array($SenderID,$this->DecodeIDs($this->ReadAttributeString('ObservedGarageConnections')),true)) {
+                $garage=$this->GetGarageAmpel();$rgb=$this->GetGarageRGB();
+                try { if ($garage>0&&$rgb>0) JVWL_InvalidateCentralStatus($rgb,$garage); } catch (Throwable $e) {}
                 $this->RefreshVisualization();
                 $this->SetTimerInterval('GarageRefresh',400);
             }
