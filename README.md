@@ -22,8 +22,8 @@ keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
   Intensity 12270), direkter dedizierter Ausgang 38076; Memory EIN / 0% AUS
   mittels dokumentierter Symcon-Funktionen. Keine LCN-PRO-Änderung.
 - Shelly: ausschließlich vorhandenes ShellyDevice Gen2+ mit nativer
-  `switch_0_output`-Aktionsvariable und `Reachable`. IDs absichtlich leer,
-  bis die neue Steckdose eindeutig installiert und identifiziert wurde.
+  `switch_0_output`-Aktionsvariable und `Reachable`. Am 22.12.2026 per Screenshot bestätigt: Instanz 57272, Status 42587,
+  Reachable 57136, Wifi-IP 43540 (192.168.103.89).
 - Nach Start und Wiederverbindung warten beide Einheiten auf aktuelle Zustände;
   bei initialem Unterschied hat das ursprüngliche LCN-Licht Vorrang.
 - Geräteoffline / unbekannt ist niemals AUS; keine Weiterleitung des vom
@@ -47,14 +47,16 @@ keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
    allein durch diese Entwicklungsfassung.
 2. Aktuelles vollständiges SymBox-Backup erstellen.
 3. `setup/EG_Garderobe_Einrichtung.php` in ein leeres Symcon-Skript kopieren.
-   Eindeutige Shelly-Instanz- und Schaltvariablen-ID eintragen. Zunächst
+   Die vier Shelly-IDs sind bereits eingetragen. Zunächst
    `APPLY=false; ACTIVATE=false` ausführen und Diagnose prüfen.
 4. `APPLY=true; ACTIVATE=false`: Erstellt ausschließlich die neue Instanz in
    #39787 und ergänzt die Mitgliederlisten #50185 sowie #48277, ohne
-   andere Eigenschaften anzutasten. Vor jeder Änderung wird eine lokale
+   andere Eigenschaften anzutasten. Die neue Instanz bleibt bis zur Aktivierung verborgen. Vor jeder Änderung wird eine lokale
    Sicherung der betroffenen Konfigurationen erzeugt. Wiederholung erstellt
    keine Duplikate. Bei Problemen wird eine gezielte Rücknahme versucht.
-5. Mit `APPLY=true; ACTIVATE=true` ausdrücklich aktivieren. Vor Ort die
+5. Mit `APPLY=true; ACTIVATE=true` ausdrücklich aktivieren. Nur die Rohinstanz
+   57272 wird in der Visu verborgen und die neue EG Garderobe sichtbar;
+   MQTT-Konfiguration und Variablen bleiben unverändert. Vor Ort die
    Rückmeldungen/Schaltzeiten prüfen. Die Geräteschaltung startet erst in
    der Synchroninstanz nach gültigen Rückmeldungen.
 
