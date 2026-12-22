@@ -16,9 +16,12 @@ jobs:
           php -v
           find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
       - name: State machine
-        run: php tests/sync_engine_test.php
+        run: |
+          php tests/sync_engine_test.php
+          php tests/sync_adapter_test.php
       - name: Existing regression tests
         run: |
           php tests/ts_encoder_test.php
           php tests/module_smoke_test.php
+          php tests/central_off_sim.php
           php tests/repository_integrity_test.php
