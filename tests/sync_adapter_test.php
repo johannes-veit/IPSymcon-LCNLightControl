@@ -43,7 +43,7 @@ function LCS_CentralOff($id){global $I;return $I[$id]['object']->CentralOff();}
 function LCS_GetPowerState($id){global $I;return $I[$id]['object']->GetPowerState();}
 
 class IPSModuleStrict {
- public int $InstanceID;public array $b=[],$a=[],$refs=[],$timers=[];public int $vis=-1;
+ public int $InstanceID;public array $b=[],$a=[],$refs=[],$timers=[];public int $vis=-1; public array $visualizations=[];
  public function __construct(int $id){global $I;$this->InstanceID=$id;$I[$id]['object']=$this;}
  public function Create():void {}
  public function ApplyChanges():void {}
@@ -80,7 +80,7 @@ class IPSModuleStrict {
  public function SetStatus($s){global $I;$I[$this->InstanceID]['InstanceStatus']=$s;}
  public function SetSummary($s){}
  public function SendDebug(...$args){}
- public function UpdateVisualizationValue($v){}
+ public function UpdateVisualizationValue($v){$this->visualizations[]=$v;}
 }
 require __DIR__.'/../LCNSyncLight/module.php';
 require __DIR__.'/../LCNLightGroup/module.php';
@@ -98,7 +98,11 @@ variable(28202,38076,'Status',0,false);variable(12270,38076,'Intensity',1,0);
 variable(10003,10001,'switch_0_output',0,false,10001);variable(10004,10001,'Reachable',0,true);
 variable(10005,10002,'switch_0_output',0,true,10002);variable(10006,10002,'Reachable',0,true);
 $m=new LCNSyncLight(61000);$m->Create();$m->ApplyChanges();
-ck($C===[]&&$m->timers['Check']===0&&$m->vis===0,'disabled by default, native tile');
+ck($C===[]&&$m->timers['Check']===0&&$m->vis===1,'disabled by default, shared tile');
+$html=file_get_contents(__DIR__.'/../LCNLight/module.html');
+$initialDisabled=['status'=>false,'dimmable'=>false,'dimmerVisible'=>false,'brightness'=>0,'feedbackValid'=>false,'canControl'=>false,'lightType'=>0];
+ck($m->GetVisualizationTile()===str_replace('%%INITIAL_DATA%%',json_encode($initialDisabled),$html),'exact existing HTML template, no custom copy');
+ck(!is_file(__DIR__.'/../LCNSyncLight/module.html'),'no duplicate sync HTML');
 ck($V[$m->GetIDForIdent('Status')]['profile']==='~Switch'&&$V[$m->GetIDForIdent('SyncState')]['hidden'],'native bool status, internal hidden');
 foreach(['Enabled'=>true,'LCNUnit'=>38076,'ExpectedSegment'=>0,'ExpectedModule'=>51,'ExpectedOutput'=>2,'ShellyStatus'=>10003] as $k=>$v)$m->p($k,$v);
 $m->ApplyChanges();ck($C===[]&&$m->timers['Check']===250,'activation schedules, never sends');
@@ -106,9 +110,18 @@ $m->Check();ck($C===[],'retained initial OFFs do not cause any switching');
 // Simulate fresh feedback after an initial real status query.
 foreach(['LCN','Shelly'] as $side){$m->b['Epoch'.$side]=(string)(time()-3);$m->b[$side.'Online']='1';$m->b['Last'.$side.'Query']=(string)time();}
 $m->Check();ck($C===[]&&$m->GetPowerState()===0,'both off confirmed');
+$off=json_decode(end($m->visualizations),true);
+ck($off['status']===false&&$off['canControl']===true&&$off['dimmable']===false&&$off['feedbackValid']===true,'shared tile off and operable');
+$n=count($m->visualizations);$m->Check();ck(count($m->visualizations)===$n,'unchanged state no repeated visualization push');
 feedback(28202,true);feedback(12270,100);$m->Check();
 ck($C===[['action',10003,true]],'GT2/BWM affects only designated Shelly');
-feedback(10003,true);$m->Check();ck($m->GetPowerState()===1&&$m->GetValue('Status')===true,'real feedback sets native tile');
+feedback(10003,true);$m->Check();ck($m->GetPowerState()===1&&$m->GetValue('Status')===true,'real feedback sets shared tile');
+$on=json_decode(end($m->visualizations),true);
+ck($on['status']===true&&$on['dimmable']===false&&$on['feedbackValid']===true,'shared tile ON feedback and yellow halo');
+ck($m->GetVisualizationTile()===str_replace('%%INITIAL_DATA%%',json_encode($on),$html),'ON rendered from same template');
+$sideEffects=count($C);
+try{$m->RequestAction('Brightness',100);ck(false,'dimming unexpectedly accepted');}catch(InvalidArgumentException $expected){ck(count($C)===$sideEffects,'dimming rejected without commands');}
+
 $m->b['Engine']=json_encode(LCNSyncEngine::initial());$m->Check();
 $C=[];feedback(10003,false);$m->Check();
 ck($C===[['intensity',38076,0,0]],'Shelly app OFF targets only M51/A2');
