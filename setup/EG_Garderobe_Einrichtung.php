@@ -24,7 +24,7 @@ $lcnGuid = '{0E31FED6-E465-4621-95D4-AAF2683C41EC}';
 $unitGuid = '{2D871359-14D8-493F-9B01-26432E3A710F}';
 $shellyGuid = '{86104D43-1A2F-EFA8-CB86-EBE8979F8D1A}';
 $category=39787; $send=57174; $actor=15856; $unit=38076; $status=28202; $level=12270;
-$panic=50185; $central=48277; $name='EG Garderobe'; $ident='JV_EG_Garderobe_Sync';
+$panic=50185; $central=48277; $centralSender=44345; $centralGarage=59684; $name='EG Garderobe'; $ident='JV_EG_Garderobe_Sync';
 
 function gvAssert(bool $ok, string $msg): void { if (!$ok) throw new RuntimeException($msg); }
 function gvModule(int $id, string $guid): void {
@@ -72,10 +72,16 @@ try {
     gvVariable($status,$unit,'Status',0); gvVariable($level,$unit,'Intensity',1);
     gvModule($panic,$groupGuid); gvModule($central,$commandGuid);
     gvAssert(IPS_GetParent($panic)===$category && strcasecmp(IPS_GetName($panic),'Panik')===0,'Panik-Instanz stimmt nicht.');
+    // Live diagnosis 22.12.2026: central OFF moved to M32/A2 since the backups.
+    // These are preconditions only; the telegram and garage settings are never rewritten.
+    gvModule($centralSender,$lcnGuid);
+    gvAssert((int)IPS_GetProperty($centralSender,'Segment')===0 &&
+        (int)IPS_GetProperty($centralSender,'Target')===32,'Zentral-AUS-Sendemodul M32 stimmt nicht.');
     gvAssert(strcasecmp(IPS_GetName($central),'alle Lichter aus')===0 &&
-        (int)IPS_GetProperty($central,'SendModule')===$actor &&
-        IPS_GetProperty($central,'Table')==='C' && (int)IPS_GetProperty($central,'Key')===2,
-        'Zentral-AUS-Instanz oder Tastenkonfiguration stimmt nicht.');
+        (int)IPS_GetProperty($central,'SendModule')===$centralSender &&
+        IPS_GetProperty($central,'Table')==='A' && (int)IPS_GetProperty($central,'Key')===2 &&
+        (int)IPS_GetProperty($central,'GarageAmpelInstance')===$centralGarage,
+        'Zentral-AUS-Instanz, M32/A2 oder RGB-Garagenzuordnung stimmt nicht.');
     $oldPanic=gvConfig($panic); $oldCentral=gvConfig($central);
     $pRows=gvRows((string)$oldPanic['Members']);
     gvAssert(isset($oldCentral['SyncOffMembers']),'Modulupdate 0.6.3 zuerst manuell installieren.');
@@ -128,7 +134,7 @@ try {
             'Vorhandenes Synchronlicht passt nicht zur Zielkonfiguration; keine Umstellung.');
     }
     echo "LCN M61/C2 -> M51/A2: bestätigt. Garderobenstatus #$status, Intensität #$level.\n";
-    echo "Panik #$panic, Zentral AUS #$central; bestehende Mitglieder bleiben erhalten.\n";
+    echo "Panik #$panic, Zentral AUS #$central (M32/A2, RGB Garage #$centralGarage); bestehende Mitglieder bleiben erhalten.\n";
     echo "Vorhandene Synchroninstanz: ".($existing?:'keine')."\n";
     if (!$APPLY) { echo "NUR LESEN: keine Änderungen.\n"; return; }
 
