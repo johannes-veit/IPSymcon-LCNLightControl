@@ -38,6 +38,16 @@ final class LCNSyncEngine
         if ($intent !== null) {
             $goal = self::goal($intent['target'], $intent['source'], $now);
             $state['fault'] = '';
+        } elseif ($shelly === null && $goal !== null) {
+            // The original light must remain independently operable. Do not
+            // keep an old mirror transaction alive while the plug is offline.
+            // A direct Visu/Panik/Timer/central command may finish on LCN alone.
+            // If LCN already confirmed it, a subsequent GT2/GUS reversal wins.
+            if (!in_array($goal['source'], ['explicit', 'central'], true) ||
+                $lcn === $goal['target'] || $last['lcn'] === $goal['target']) {
+                $goal = null;
+                $state['fault'] = '';
+            }
         } elseif ($goal === null && $ready) {
             if (!$state['ready']) {
                 // Initial/reconnect reconciliation only when two fresh states are known.
@@ -69,7 +79,13 @@ final class LCNSyncEngine
 
         if ($goal !== null) {
             $target = $goal['target'];
-            if ($ready && $lcn === $target && $shelly === $target) {
+            if ($shelly === null && $lcn === $target) {
+                // A confirmed primary light is sufficient in degraded mode.
+                // Reconnection creates a fresh LCN-led reconciliation instead
+                // of replaying the old intent or overriding later LCN actions.
+                $goal = null;
+                $state['fault'] = '';
+            } elseif ($ready && $lcn === $target && $shelly === $target) {
                 $goal['quiet'] ??= $now;
                 if ($now - $goal['quiet'] >= self::SETTLE) {
                     $goal = null;
