@@ -10,6 +10,16 @@ Die Rückmeldung wird technisch validiert: native LCN-Unit -> ConnectionID -> g�
 
 Bestehende Ausgangsinstanzen werden durch das Update nicht in den Relaismodus migriert.
 
+## 0.6.5 – LCN-Ausfallsicherheit bei Shelly offline
+
+Bei nicht erreichbarem Shelly bleibt die normale Garderobenleuchte
+über LCN, Visu, Panik, Zentral AUS und Zeitpläne bedienbar. Sobald
+LCN einen Auftrag bestätigt, ist er auch ohne Shelly abgeschlossen.
+Ein neuer GT2-/GUS-Schaltvorgang darf nicht von einem alten
+Synchronisationsauftrag rückgängig gemacht werden. Bei Wiederverbindung
+ist der aktuelle LCN-Zustand maßgeblich; kein altes Ziel nachspielen.
+Keine Änderungen an LCN-Programm, Kacheln oder anderen Lichtinstanzen.
+
 ## 0.6.4 – EG Garderobe mit identischer Lichtdarstellung
 
 LCNSyncLight nutzt direkt die unveränderte vorhandene Vorlage
