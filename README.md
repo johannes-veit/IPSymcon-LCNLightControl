@@ -37,7 +37,8 @@ keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
   zunächst bestätigt, um Rückkopplungen durch verspätete Meldungen zu vermeiden.
 - LCNLightGroup akzeptiert optional Synchronlicht. LCNCommand besitzt die
   voreingestellte leere Liste SyncOffMembers; nur ausdrücklich ausgewählte
-  Synchronlichter reagieren auf diesen Zentral-AUS-Befehl. Ursprüngliches
+  Synchronlichter reagieren auf diesen Zentral-AUS-Befehl. Live-Diagnose 22.12.2026: Zentral AUS #48277
+  sendet über #44345 (M32/A2), RGB-Garagenampel #59684. Ursprüngliches
   LCN-Telegramm und RGB-Garagenpfad bleiben erhalten.
 - Wilkware Timer Switch: als DeviceVariable die normale Statusvariable der
   neuen Instanz wählen; keine Zeitschaltuhr automatisch angelegt.
