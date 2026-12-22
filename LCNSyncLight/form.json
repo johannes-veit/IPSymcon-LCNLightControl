@@ -1,6 +1,6 @@
 {
   "elements": [
-    {"type":"Label","caption":"Eine normale Symcon-Lichtkachel. Verknüpft den echten LCN-Ausgang mit genau einer Shelly-Gen2+-Schaltvariable. Keine Änderung der LCN-PRO-Programmierung."},
+    {"type":"Label","caption":"Verwendet dieselbe bestehende Lichtdarstellung wie LCNLight. Verknüpft den echten LCN-Ausgang mit genau einer Shelly-Gen2+-Schaltvariable. Keine Änderung der LCN-PRO-Programmierung."},
     {"type":"CheckBox","name":"Enabled","caption":"Synchronisierung aktivieren (erst nach Prüfung)"},
     {"type":"SelectInstance","name":"LCNUnit","caption":"Nativer LCN-Ausgang"},
     {"type":"NumberSpinner","name":"ExpectedSegment","caption":"Erwartetes LCN-Segment","minimum":0,"maximum":255},
