@@ -28,7 +28,7 @@ class LCNSyncLight extends IPSModuleStrict
 
     private function EnsureVariables(): void
     {
-        $this->SetVisualizationType(0); // native Symcon presentation, not HTML
+        $this->SetVisualizationType(1); // use the existing LCNLight tile, no new HTML template
         $this->MaintainVariable('Status', 'Status', 0, '~Switch', 10, true);
         $this->EnableAction('Status');
         $this->MaintainVariable('SyncState', 'Interner Synchronzustand', 1, '', 100, true);
@@ -50,6 +50,7 @@ class LCNSyncLight extends IPSModuleStrict
             foreach ($this->GetReferenceList() as $id) $this->UnregisterReference($id);
             $this->SetBuffer('Engine', json_encode(LCNSyncEngine::initial()));
             $this->SetBuffer('Intent', '');
+            $this->SetBuffer('LastVisuPayload', '');
             $this->SetBuffer('EpochLCN', (string)time());
             $this->SetBuffer('EpochShelly', (string)time());
             $this->SetBuffer('ShellyOnline', '0');
@@ -74,6 +75,7 @@ class LCNSyncLight extends IPSModuleStrict
             $this->WriteAttributeString('Diagnostic', $e->getMessage());
         } finally {
             IPS_SemaphoreLeave($this->Lock());
+            $this->PublishVisualizationState();
         }
     }
 
@@ -200,6 +202,45 @@ class LCNSyncLight extends IPSModuleStrict
         if (!$this->SetPower($Value)) throw new RuntimeException('Synchronlicht nicht bereit.');
     }
 
+    /** Reuse exactly the user's existing non-dimmable LCNLight tile.
+     * The native boolean remains available for timers and scripts.
+     * No additional HTML file, dimming action or device command is introduced.
+     */
+    public function GetVisualizationTile(): string
+    {
+        $html = @file_get_contents(__DIR__ . '/../LCNLight/module.html');
+        if ($html === false) return '<div>LCN Licht: module.html konnte nicht geladen werden.</div>';
+        $initial = json_encode($this->BuildVisualizationState(),
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG |
+            JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        return str_replace('%%INITIAL_DATA%%', $initial === false ? '{}' : $initial, $html);
+    }
+
+    private function BuildVisualizationState(): array
+    {
+        return [
+            'status' => (bool)$this->GetValue('Status'),
+            'dimmable' => false,
+            'dimmerVisible' => false,
+            'brightness' => 0,
+            'feedbackValid' => $this->GetPowerState() >= 0,
+            'canControl' => $this->ReadPropertyBoolean('Enabled') &&
+                in_array((int)IPS_GetInstance($this->InstanceID)['InstanceStatus'], [102,202,203], true),
+            'lightType' => 0
+        ];
+    }
+
+    /** Push only changes, not four identical updates per second. */
+    private function PublishVisualizationState(): void
+    {
+        try {
+            $payload = json_encode($this->BuildVisualizationState(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            if ($payload === false || $payload === $this->GetBuffer('LastVisuPayload')) return;
+            $this->UpdateVisualizationValue($payload);
+            $this->SetBuffer('LastVisuPayload',$payload);
+        } catch (Throwable $e) { $this->SendDebug('Visualisierung',$e->getMessage(),0); }
+    }
+
     private function RefreshInputs(array $ids, int $now): void
     {
         $lOnline = $this->ActiveChain($ids['unit']);
@@ -274,7 +315,10 @@ class LCNSyncLight extends IPSModuleStrict
             $this->SetStatus(201);
             if ($this->GetValue('SyncState') !== -1) $this->SetValue('SyncState',-1);
             $this->WriteAttributeString('Diagnostic',$e->getMessage());
-        } finally { IPS_SemaphoreLeave($this->Lock()); }
+        } finally {
+            IPS_SemaphoreLeave($this->Lock());
+            $this->PublishVisualizationState();
+        }
     }
 
     public function Diagnosis(): string
