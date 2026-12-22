@@ -8,6 +8,7 @@ class LCNLightGroup extends IPSModuleStrict
     private const STATUS_INACTIVE = 104;
     private const MSG_VARIABLE_UPDATE = 10603;
     private const MSG_OBJECT_NAME_CHANGED = 10404;
+    private const SYNC_MODULE_ID = '{2B4EE716-9D8F-40E2-A821-BB8809F9F9E8}';
     private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 
     // Bewusste Bus-Entzerrung. Es wird nur zwischen tatsächlich gesendeten
@@ -92,7 +93,7 @@ class LCNLightGroup extends IPSModuleStrict
             $this->RegisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
 
             try {
-                $statusID = LCL_GetStatusVariableID($memberID);
+                $statusID = $this->IsSyncLight($memberID) ? LCS_GetStatusVariableID($memberID) : LCL_GetStatusVariableID($memberID);
             } catch (Throwable $e) {
                 $this->SendDebug('ApplyChanges', sprintf('Mitglied #%d: Statusvariable nicht lesbar: %s', $memberID, $e->getMessage()), 0);
                 continue;
@@ -193,6 +194,12 @@ class LCNLightGroup extends IPSModuleStrict
 
         foreach ($members as $memberID) {
             try {
+                // A synchronized light can have a mixed or unknown state; a
+                // defined group command must still be queued (never toggled).
+                if ($this->IsSyncLight($memberID)) {
+                    $allSuccessful = (bool)LCS_SetPower($memberID, $State) && $allSuccessful;
+                    continue;
+                }
                 $current = LCL_GetPowerState($memberID);
 
                 if ($current < 0) {
@@ -348,7 +355,7 @@ class LCNLightGroup extends IPSModuleStrict
         foreach ($this->GetValidMemberIDs() as $memberID) {
             $state = -1;
             try {
-                $state = (int) LCL_GetPowerState($memberID);
+                $state = (int) ($this->IsSyncLight($memberID) ? LCS_GetPowerState($memberID) : LCL_GetPowerState($memberID));
             } catch (Throwable $e) {
                 $this->SendDebug('GetMemberInfo', sprintf('Mitglied #%d: %s', $memberID, $e->getMessage()), 0);
             }
@@ -369,7 +376,12 @@ class LCNLightGroup extends IPSModuleStrict
         }
 
         $instance = IPS_GetInstance($InstanceID);
-        return strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? '')) === self::LIGHT_MODULE_ID;
+        return in_array(strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? '')), [self::LIGHT_MODULE_ID,self::SYNC_MODULE_ID], true);
+    }
+
+    private function IsSyncLight(int $id): bool
+    {
+        return IPS_InstanceExists($id) && strtoupper((string)(IPS_GetInstance($id)['ModuleInfo']['ModuleID']??'')) === self::SYNC_MODULE_ID;
     }
 
     private function BuildTileState(): array
