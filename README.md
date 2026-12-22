@@ -10,6 +10,13 @@ Die Rückmeldung wird technisch validiert: native LCN-Unit -> ConnectionID -> g�
 
 Bestehende Ausgangsinstanzen werden durch das Update nicht in den Relaismodus migriert.
 
+## 0.6.6 – Symcon-kompatible Bibliotheksstruktur
+
+Einrichtungsskript von `setup/` nach `docs/` verschoben. Der Ordner
+`docs/` wird von Symcon bei der Modulerkennung ignoriert. Neuer
+Strukturtest verhindert irrtümlich erkannte Modulordner.
+Keine Änderung an der Schaltlogik oder den Modul-GUIDs.
+
 ## 0.6.5 – LCN-Ausfallsicherheit bei Shelly offline
 
 Bei nicht erreichbarem Shelly bleibt die normale Garderobenleuchte
@@ -64,7 +71,7 @@ die identische bestehende LCNLight-Vorlage. Keine eigene HTML-Datei und keine si
 1. Modulstand nach Prüfung freigeben. Keine Aktualisierung auf dem Live-System
    allein durch diese Entwicklungsfassung.
 2. Aktuelles vollständiges SymBox-Backup erstellen.
-3. `setup/EG_Garderobe_Einrichtung.php` in ein leeres Symcon-Skript kopieren.
+3. `docs/EG_Garderobe_Einrichtung.php` in ein leeres Symcon-Skript kopieren.
    Die vier Shelly-IDs sind bereits eingetragen. Zunächst
    `APPLY=false; ACTIVATE=false` ausführen und Diagnose prüfen.
 4. `APPLY=true; ACTIVATE=false`: Erstellt ausschließlich die neue Instanz in
