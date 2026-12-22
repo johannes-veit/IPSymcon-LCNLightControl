@@ -9,3 +9,58 @@ Der LCN-Kurzbefehl kann von einem Sendemodul (z. B. M111/A3) an ein anderes LCN-
 Die Rückmeldung wird technisch validiert: native LCN-Unit -> ConnectionID -> gültiges LCN-Aktormodul. Statusabfragen werden automatisch an das tatsächliche Aktormodul gesendet.
 
 Bestehende Ausgangsinstanzen werden durch das Update nicht in den Relaismodus migriert.
+
+## 0.6.3 – Vorbereitung EG Garderobe
+
+Zusätzlicher (standardmäßig deaktivierter) Instanztyp `LCN Synchronlicht`.
+Die Klasse `LCNLight` und alle vorhandenen HTML-Dateien sind unverändert.
+Normale native Visualisierung (Typ 0, Boolean `Status`, `~Switch`, Icon Light);
+keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
+`SyncState` ist verborgen; Diagnose in der Konsole.
+
+- LCN: ausschließlich native, überprüfte M51/A2-Rückmeldung (Status 28202 +
+  Intensity 12270), direkter dedizierter Ausgang 38076; Memory EIN / 0% AUS
+  mittels dokumentierter Symcon-Funktionen. Keine LCN-PRO-Änderung.
+- Shelly: ausschließlich vorhandenes ShellyDevice Gen2+ mit nativer
+  `switch_0_output`-Aktionsvariable und `Reachable`. IDs absichtlich leer,
+  bis die neue Steckdose eindeutig installiert und identifiziert wurde.
+- Nach Start und Wiederverbindung warten beide Einheiten auf aktuelle Zustände;
+  bei initialem Unterschied hat das ursprüngliche LCN-Licht Vorrang.
+- Geräteoffline / unbekannt ist niemals AUS; keine Weiterleitung des vom
+  Shelly-Modul ggf. auf 0 gesetzten Status. Die primäre Kachel zeigt nur
+  tatsächliche LCN-Rückmeldung; gemischte/unbekannte Zustände gehen auf den
+  Instanzstatus und die unsichtbare interne Statusvariable.
+- Bei laufender Transaktion begrenzte Bestätigungszeit und max. zwei absolute
+  Schaltversuche je Endpunkt; keine blind wiederholten Toggle-Befehle.
+  Neue explizite Befehle überschreiben ältere; bei externer schneller
+  Gegenbedienung während einer Übertragung wird die begonnene Transaktion
+  zunächst bestätigt, um Rückkopplungen durch verspätete Meldungen zu vermeiden.
+- LCNLightGroup akzeptiert optional Synchronlicht. LCNCommand besitzt die
+  voreingestellte leere Liste SyncOffMembers; nur ausdrücklich ausgewählte
+  Synchronlichter reagieren auf diesen Zentral-AUS-Befehl. Ursprüngliches
+  LCN-Telegramm und RGB-Garagenpfad bleiben erhalten.
+- Wilkware Timer Switch: als DeviceVariable die normale Statusvariable der
+  neuen Instanz wählen; keine Zeitschaltuhr automatisch angelegt.
+
+### Installation erst nach Shelly-Screenshot
+1. Modulstand nach Prüfung freigeben. Keine Aktualisierung auf dem Live-System
+   allein durch diese Entwicklungsfassung.
+2. Aktuelles vollständiges SymBox-Backup erstellen.
+3. `setup/EG_Garderobe_Einrichtung.php` in ein leeres Symcon-Skript kopieren.
+   Eindeutige Shelly-Instanz- und Schaltvariablen-ID eintragen. Zunächst
+   `APPLY=false; ACTIVATE=false` ausführen und Diagnose prüfen.
+4. `APPLY=true; ACTIVATE=false`: Erstellt ausschließlich die neue Instanz in
+   #39787 und ergänzt die Mitgliederlisten #50185 sowie #48277, ohne
+   andere Eigenschaften anzutasten. Vor jeder Änderung wird eine lokale
+   Sicherung der betroffenen Konfigurationen erzeugt. Wiederholung erstellt
+   keine Duplikate. Bei Problemen wird eine gezielte Rücknahme versucht.
+5. Mit `APPLY=true; ACTIVATE=true` ausdrücklich aktivieren. Vor Ort die
+   Rückmeldungen/Schaltzeiten prüfen. Die Geräteschaltung startet erst in
+   der Synchroninstanz nach gültigen Rückmeldungen.
+
+### Abnahme vor Freigabe auf der Anlage
+GT2 EIN/AUS, GUS EIN/AUS inkl. Nachlauf, Shelly-App EIN/AUS, native Visu,
+Panik EIN/AUS, Zentral AUS (LCN bereits aus/Shelly noch ein), Zeitplan
+(optional), Shelly offline ohne falsches LCN-AUS, Wiederverbindung, Symcon-Neustart,
+schnelle Wechsel, unveränderte RGB/Garage-Freigaben. Kein Live-Test ohne
+installiertes Gerät. 
