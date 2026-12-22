@@ -10,12 +10,19 @@ Die Rückmeldung wird technisch validiert: native LCN-Unit -> ConnectionID -> g�
 
 Bestehende Ausgangsinstanzen werden durch das Update nicht in den Relaismodus migriert.
 
+## 0.6.4 – EG Garderobe mit identischer Lichtdarstellung
+
+LCNSyncLight nutzt direkt die unveränderte vorhandene Vorlage
+`LCNLight/module.html`: gleicher türkisfarbener Rundbutton, gleiche Größe,
+Position und gleicher gelber Lichtkranz. Keine separate HTML-Datei;
+Boolean Status bleibt für Zeitpläne und externe Aktionen verfügbar.
+
 ## 0.6.3 – Vorbereitung EG Garderobe
 
 Zusätzlicher (standardmäßig deaktivierter) Instanztyp `LCN Synchronlicht`.
 Die Klasse `LCNLight` und alle vorhandenen HTML-Dateien sind unverändert.
-Normale native Visualisierung (Typ 0, Boolean `Status`, `~Switch`, Icon Light);
-keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
+Ursprünglich native Visualisierung; ab 0.6.4 verwendet das Synchronlicht
+die identische bestehende LCNLight-Vorlage. Keine eigene HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
 `SyncState` ist verborgen; Diagnose in der Konsole.
 
 - LCN: ausschließlich native, überprüfte M51/A2-Rückmeldung (Status 28202 +
@@ -62,7 +69,7 @@ keine HTML-Datei und keine sichtbare zweite Leuchte. Die interne Variable
    der Synchroninstanz nach gültigen Rückmeldungen.
 
 ### Abnahme vor Freigabe auf der Anlage
-GT2 EIN/AUS, GUS EIN/AUS inkl. Nachlauf, Shelly-App EIN/AUS, native Visu,
+GT2 EIN/AUS, GUS EIN/AUS inkl. Nachlauf, Shelly-App EIN/AUS, gemeinsame Visu-Vorlage,
 Panik EIN/AUS, Zentral AUS (LCN bereits aus/Shelly noch ein), Zeitplan
 (optional), Shelly offline ohne falsches LCN-AUS, Wiederverbindung, Symcon-Neustart,
 schnelle Wechsel, unveränderte RGB/Garage-Freigaben. Kein Live-Test ohne
