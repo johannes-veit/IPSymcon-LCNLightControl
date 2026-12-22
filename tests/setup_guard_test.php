@@ -59,7 +59,7 @@ if($mode==='wrongplug'){$V[42587]['ParentID']=10002;}
 if($mode==='existing'){node(61000,SYNC,39787,'EG Garderobe',['Enabled'=>true,'LCNUnit'=>38076,'ExpectedSegment'=>0,'ExpectedModule'=>51,'ExpectedOutput'=>2,'ShellyStatus'=>42587],0,'JV_EG_Garderobe_Sync');v(62000,61000,'Status',0,61000);$I[50185]['p']['Members']='[{"InstanceID":25260},{"InstanceID":27084},{"InstanceID":61000}]';$I[48277]['p']['SyncOffMembers']='[{"InstanceID":61000}]';}
 if($mode==='unreachable'){$V[57136]['value']=false;}
 $before=$I;$beforeV=$V;
-$code=file_get_contents(__DIR__.'/../setup/EG_Garderobe_Einrichtung.php');
+$code=file_get_contents(__DIR__.'/../docs/EG_Garderobe_Einrichtung.php');
 $code=substr($code,5);
 if($mode!=='dry')$code=str_replace('$APPLY = false;','$APPLY = true;',$code);
 if(in_array($mode,['activate','unreachable','visibilityfail'],true))$code=str_replace('$ACTIVATE = false;','$ACTIVATE = true;',$code);

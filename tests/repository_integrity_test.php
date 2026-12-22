@@ -16,7 +16,7 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.6.5', 'Bibliotheksversion muss 0.6.5 sein');
+check(($library['version'] ?? null) === '0.6.6', 'Bibliotheksversion muss 0.6.6 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
@@ -24,6 +24,21 @@ $modules = [
     'LCNCommand' => ['prefix' => 'LCLC', 'id' => '{2A715971-485C-48A6-B081-1F56F64F54EE}'],
     'LCNSyncLight' => ['prefix' => 'LCS', 'id' => '{2B4EE716-9D8F-40E2-A821-BB8809F9F9E8}']
 ];
+
+// Symcon scans each top-level directory unless it is an SDK exception.
+// Fail the release if any auxiliary directory could be treated as a module.
+$ignored = ['libs', 'docs', 'imgs', 'tests', 'actions'];
+foreach (scandir($root) as $folder) {
+    $path = $root . '/' . $folder;
+    if (!is_dir($path) || str_starts_with($folder, '.') || in_array($folder, $ignored, true)) {
+        continue;
+    }
+    check(array_key_exists($folder, $modules), 'Unerwarteter Modulordner: ' . $folder);
+    check(is_file($path . '/module.json'), $folder . ': module.json fehlt (Symcon Module Control)');
+    check(is_file($path . '/module.php'), $folder . ': module.php fehlt');
+}
+check(!is_dir($root . '/setup'), 'Einrichtungsskript darf keinen eigenen Modulordner setup erzeugen');
+check(is_file($root . '/docs/EG_Garderobe_Einrichtung.php'), 'Einrichtungsskript im erlaubten docs-Ordner fehlt');
 
 foreach ($modules as $folder => $expected) {
     $data = json_decode((string) file_get_contents($root . '/' . $folder . '/module.json'), true);
