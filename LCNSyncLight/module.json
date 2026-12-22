@@ -1,0 +1,12 @@
+{
+  "id": "{2B4EE716-9D8F-40E2-A821-BB8809F9F9E8}",
+  "name": "LCNSyncLight",
+  "type": 3,
+  "vendor": "LCN",
+  "aliases": ["LCN Synchronlicht"],
+  "url": "",
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "LCS"
+}

@@ -1,0 +1,30 @@
+name: Garderobe sync validation
+on:
+  push:
+    branches:
+      - 'prepare/eg-garderobe-sync-*'
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax
+        run: |
+          php -v
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+      - name: State machine
+        run: |
+          php tests/sync_engine_test.php
+          php tests/sync_adapter_test.php
+      - name: Installer safety
+        run: |
+          for mode in dry mismatch duplicate wrongplug wrongip wrongreach wrongcentral wronggarage existing apply activate rollback unreachable visibilityfail; do php tests/setup_guard_test.php "$mode"; done
+      - name: Existing regression tests
+        run: |
+          php tests/ts_encoder_test.php
+          php tests/module_smoke_test.php
+          php tests/central_off_sim.php
+          php tests/repository_integrity_test.php

@@ -1,0 +1,74 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__.'/../LCNSyncLight/SyncEngine.php';
+$count=0;
+function check(array $actual,array $expected,string $label): void {
+    global $count;
+    if ($actual!==$expected) throw new RuntimeException($label.': '.json_encode($actual).' expected '.json_encode($expected));
+    $count++;
+}
+function step(array &$state,?bool $l,?bool $s,float $time,?array $intent=null): array {
+    $r=LCNSyncEngine::step($state,$l,$s,$time,$intent);$state=$r['state'];return $r['actions'];
+}
+function init(): array {return LCNSyncEngine::initial();}
+$a=init();
+check(step($a,null,false,0),[],'startup missing LCN');
+check(step($a,false,null,1),[],'startup missing Shelly');
+check(step($a,false,false,2),[],'startup both off');
+check(step($a,true,false,3),[['shelly',true]],'GT2/BWM ON');
+check(step($a,true,false,3.2),[],'wait feedback no storm');
+check(step($a,true,true,3.5),[],'own Shelly ACK');
+check(step($a,true,true,4.2),[],'settled');
+check(step($a,false,true,5),[['shelly',false]],'GT2/BWM OFF');
+check(step($a,false,false,5.2),[],'own OFF ACK');
+check(step($a,false,false,6),[],'settled');
+check(step($a,false,true,7),[['lcn',true]],'Shelly app ON');
+check(step($a,true,true,7.3),[],'own LCN ACK');
+check(step($a,true,true,8),[],'settled');
+check(step($a,true,false,9),[['lcn',false]],'Shelly app OFF');
+check(step($a,false,false,9.3),[],'own ACK');
+check(step($a,false,false,10),[],'settled');
+$a=init();step($a,false,false,0);
+check(step($a,false,false,1,['target'=>true,'source'=>'explicit']),[['lcn',true],['shelly',true]],'Visu/Panik/Timer on');
+check(step($a,true,false,1.3),[],'partial ack not new intent');
+check(step($a,true,true,1.6),[],'both ack');
+check(step($a,true,true,2.4),[],'settled');
+check(step($a,true,true,3,['target'=>false,'source'=>'explicit']),[['lcn',false],['shelly',false]],'Visu/Panik/Timer off');
+check(step($a,false,false,3.5),[],'both off');
+$a=init();step($a,true,true,0);
+check(step($a,true,true,1,['target'=>false,'source'=>'central']),[['shelly',false]],'central LCN telegram no duplicate');
+check(step($a,true,false,2),[],'central LCN report delay');
+check(step($a,true,false,4.6),[['lcn',false]],'central confirmed still ON fallback');
+check(step($a,false,false,5),[],'central ACK');
+$a=init();step($a,false,false,0);
+check(step($a,false,true,1,['target'=>false,'source'=>'central']),[['shelly',false]],'central mixed state');
+$a=init();step($a,true,true,0);
+check(step($a,true,null,1),[],'offline never propagates false');
+check(step($a,true,null,2),[],'offline stable');
+check(step($a,true,false,3),[['shelly',true]],'fresh reconnect follows original LCN');
+$a=init();step($a,true,true,0);
+check(step($a,null,true,1),[],'LCN offline is not false');
+check(step($a,null,false,2),[],'Shelly change while LCN unknown never blind toggles');
+check(step($a,true,false,3),[['shelly',true]],'reconnect LCN priority');
+$a=init();step($a,false,false,0);
+check(step($a,true,false,1),[['shelly',true]],'first attempt');
+check(step($a,true,false,2.99),[],'retry spacing');
+check(step($a,true,false,3),[['shelly',true]],'bounded retry');
+check(step($a,true,false,5),[],'retry exhausted');
+check(step($a,true,false,11),[],'timeout');
+check(step($a,true,false,25),[],'no permanent enforcement');
+check(step($a,false,false,26),[],'recovered same state');
+check(step($a,true,false,27),[['shelly',true]],'new external event after timeout');
+$a=init();step($a,false,false,0);step($a,true,false,1);
+check(step($a,false,true,1.2),[['shelly',false]],'source reverses before mirror confirms');
+$a=init();step($a,true,true,0);
+check(step($a,true,null,1,['target'=>false,'source'=>'explicit']),[['lcn',false]],'Visu operates LCN with offline Shelly');
+check(step($a,false,null,2),[],'no false offline feedback');
+check(step($a,false,true,3),[['shelly',false]],'newly reachable endpoint follows goal');
+$a=init();step($a,false,false,0);
+check(step($a,false,false,1,['target'=>true,'source'=>'explicit']),[['lcn',true],['shelly',true]],'first Visu');
+check(step($a,true,true,1.2,['target'=>false,'source'=>'explicit']),[['lcn',false],['shelly',false]],'latest explicit target wins');
+$a=init();
+check(step($a,false,true,1),[['shelly',false]],'startup mismatch resolved from LCN');
+check(step($a,false,true,1.2,['target'=>false,'source'=>'explicit']),[['shelly',false]],'explicit mismatch repairs both');
+echo "Sync engine: $count tests OK\n";

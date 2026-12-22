@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "Hier werden vorhandene 'LCN Licht'-Instanzen zusammengefasst. Die Gruppe dimmt nicht und verändert keine LCN-Memorywerte."
+      "caption": "Hier werden vorhandene LCN Licht- und optional LCN Synchronlicht-Instanzen zusammengefasst. Die Gruppe dimmt nicht."
     },
     {
       "type": "List",

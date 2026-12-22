@@ -16,12 +16,13 @@ function check(bool $condition, string $message): void
 $library = json_decode((string) file_get_contents($root . '/library.json'), true);
 check(is_array($library), 'library.json ist ungültig');
 check(($library['compatibility']['version'] ?? null) === '9.0', 'compatibility.version muss String 9.0 sein');
-check(($library['version'] ?? null) === '0.6.1', 'Bibliotheksversion muss 0.6.1 sein');
+check(($library['version'] ?? null) === '0.6.4', 'Bibliotheksversion muss 0.6.4 sein');
 
 $modules = [
     'LCNLight' => ['prefix' => 'LCL', 'id' => '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}'],
     'LCNLightGroup' => ['prefix' => 'LCLG', 'id' => '{496D7C2B-32AD-42B8-B1BF-51CD220F8665}'],
-    'LCNCommand' => ['prefix' => 'LCLC', 'id' => '{2A715971-485C-48A6-B081-1F56F64F54EE}']
+    'LCNCommand' => ['prefix' => 'LCLC', 'id' => '{2A715971-485C-48A6-B081-1F56F64F54EE}'],
+    'LCNSyncLight' => ['prefix' => 'LCS', 'id' => '{2B4EE716-9D8F-40E2-A821-BB8809F9F9E8}']
 ];
 
 foreach ($modules as $folder => $expected) {
@@ -49,7 +50,7 @@ check(!str_contains($light, 'FindNativeLCNOutputInstance'), 'Automatische global
 check(str_contains($light, 'ResolveNativeStatusVariable'), 'Native Status-Rückmeldung derselben Ausgangsinstanz muss automatisch gekoppelt werden');
 check(str_contains($light, "case 'Status':\n                \$this->SetPowerFromVisualization"), 'Statusaktion muss stabil lokal gespiegelt werden');
 check(str_contains($light, '$this->ApplyLocalDimmingState($visualLevel, $lcnLevel);'), 'Dimmer muss erfolgreichen visuellen Zielwert lokal spiegeln');
-check(!str_contains($light, '$Data[1]'), 'LCNLight darf undokumentierte VM_UPDATE-Data-Felder nicht auswerten');
+check(!str_contains(preg_replace('/\/\/.*$/m', '', $light), '$Data[1]'), 'LCNLight darf undokumentierte VM_UPDATE-Data-Felder nicht auswerten');
 check(str_contains($light, 'GetValue($intensityID)'), 'VM_UPDATE muss den realen nativen Intensity-Wert direkt lesen');
 check(str_contains($light, 'GetValue($statusID)'), 'VM_UPDATE muss den nativen Status desselben Ausgangs direkt lesen');
 check(str_contains($light, 'RegisterMessage($statusVariable, self::MSG_VARIABLE_UPDATE)'), 'Native Status-Variable muss auf VM_UPDATE überwacht werden');

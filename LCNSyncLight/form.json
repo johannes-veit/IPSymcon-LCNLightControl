@@ -1,0 +1,22 @@
+{
+  "elements": [
+    {"type":"Label","caption":"Verwendet dieselbe bestehende Lichtdarstellung wie LCNLight. Verknüpft den echten LCN-Ausgang mit genau einer Shelly-Gen2+-Schaltvariable. Keine Änderung der LCN-PRO-Programmierung."},
+    {"type":"CheckBox","name":"Enabled","caption":"Synchronisierung aktivieren (erst nach Prüfung)"},
+    {"type":"SelectInstance","name":"LCNUnit","caption":"Nativer LCN-Ausgang"},
+    {"type":"NumberSpinner","name":"ExpectedSegment","caption":"Erwartetes LCN-Segment","minimum":0,"maximum":255},
+    {"type":"NumberSpinner","name":"ExpectedModule","caption":"Erwartete LCN-Modulnummer","minimum":1,"maximum":254},
+    {"type":"NumberSpinner","name":"ExpectedOutput","caption":"Erwarteter Ausgang","minimum":1,"maximum":4},
+    {"type":"SelectVariable","name":"ShellyStatus","caption":"Shelly-Status (switch_0_output, Boolean)"},
+    {"type":"Label","caption":"Erst nach echten Rückmeldungen aktiv. Beim Wiederverbinden hat das ursprüngliche LCN-Licht Vorrang. Diagnose in der Instanz, nicht als HTML-Kachel."}
+  ],
+  "actions": [
+    {"type":"Button","caption":"Diagnose (nur lesen)","onClick":"echo LCS_Diagnosis($id);"}
+  ],
+  "status": [
+    {"code":102,"icon":"active","caption":"Synchronisiert"},
+    {"code":104,"icon":"inactive","caption":"Deaktiviert"},
+    {"code":201,"icon":"error","caption":"Konfiguration ungültig"},
+    {"code":202,"icon":"error","caption":"Rückmeldung fehlt / Gerät offline"},
+    {"code":203,"icon":"error","caption":"Unterschiedliche Zustände oder Bestätigung ausstehend"}
+  ]
+}

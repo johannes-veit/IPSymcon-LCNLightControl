@@ -12,6 +12,7 @@ class LCNCommand extends IPSModuleStrict
     private const GARAGE_AMPEL_MODULE_ID = '{AF82C291-662E-46F8-99AE-3CD478B1EB5D}';
     private const GARAGE_RGB_MODULE_ID = '{25C467B7-0A4F-4EBC-BC8B-4A903F50AE49}';
     private const GARAGE_GATE_MODULE_ID = '{8193BC5B-9A6A-48A3-A70C-B69A73472328}';
+    private const SYNC_MODULE_ID = '{2B4EE716-9D8F-40E2-A821-BB8809F9F9E8}';
     private const LIGHT_MODULE_ID = '{331B7F25-09CF-4611-9300-EADA0BB9AFF3}';
 
     public function Create(): void
@@ -27,6 +28,7 @@ class LCNCommand extends IPSModuleStrict
         // erhalten, wird aber nicht mehr benötigt: LCN Befehl zeigt automatisch
         // alle vorhandenen LCNLight-Instanzen an.
         $this->RegisterPropertyString('Members', '[]');
+        $this->RegisterPropertyString('SyncOffMembers', '[]');
 
         $this->RegisterAttributeString('ObservedStatusVariables', '[]');
         $this->RegisterAttributeString('ObservedMemberInstances', '[]');
@@ -57,6 +59,11 @@ class LCNCommand extends IPSModuleStrict
         $changed = false;
         if (!property_exists($data->configuration, 'Members')) {
             $data->configuration->Members = '[]';
+            $changed = true;
+        }
+
+        if (!property_exists($data->configuration, 'SyncOffMembers')) {
+            $data->configuration->SyncOffMembers = '[]';
             $changed = true;
         }
 
@@ -108,7 +115,7 @@ class LCNCommand extends IPSModuleStrict
             $this->RegisterMessage($memberID, self::MSG_OBJECT_NAME_CHANGED);
 
             try {
-                $statusID = LCL_GetStatusVariableID($memberID);
+                $statusID = $this->IsSyncLight($memberID) ? LCS_GetStatusVariableID($memberID) : LCL_GetStatusVariableID($memberID);
             } catch (Throwable $e) {
                 $this->SendDebug('ApplyChanges', sprintf('Status von Licht #%d nicht lesbar: %s', $memberID, $e->getMessage()), 0);
                 continue;
@@ -217,7 +224,10 @@ class LCNCommand extends IPSModuleStrict
         // Send the original LCN command FIRST. Optional RGB work cannot delay
         // or change its result, and is never queued for later execution.
         try { return $this->TriggerLCN(); }
-        finally { try { $this->QueueGarageOff(); } catch (Throwable $e) { $this->SendDebug('RGB Garage',$e->getMessage(),0); } }
+        finally {
+            try { $this->QueueGarageOff(); } catch (Throwable $e) { $this->SendDebug('RGB Garage',$e->getMessage(),0); }
+            try { $this->QueueSyncOff(); } catch (Throwable $e) { $this->SendDebug('Synchronlicht',$e->getMessage(),0); }
+        }
     }
 
     private function TriggerLCN(): bool
@@ -312,7 +322,7 @@ class LCNCommand extends IPSModuleStrict
             return [];
         }
 
-        $ids = array_values(array_unique(array_map('intval', is_array($ids) ? $ids : [])));
+        $ids = array_values(array_unique(array_merge(array_map('intval', is_array($ids) ? $ids : []), $this->GetSyncOffIDs())));
         usort($ids, static function (int $a, int $b): int {
             return strnatcasecmp(IPS_GetName($a), IPS_GetName($b));
         });
@@ -333,7 +343,7 @@ class LCNCommand extends IPSModuleStrict
         foreach ($this->GetValidMemberIDs() as $memberID) {
             $state = -1;
             try {
-                $state = (int) LCL_GetPowerState($memberID);
+                $state = (int) ($this->IsSyncLight($memberID) ? LCS_GetPowerState($memberID) : LCL_GetPowerState($memberID));
             } catch (Throwable $e) {
                 $this->SendDebug('GetMemberInfo', sprintf('Licht #%d: %s', $memberID, $e->getMessage()), 0);
             }
@@ -463,7 +473,34 @@ class LCNCommand extends IPSModuleStrict
         }
 
         $instance = IPS_GetInstance($InstanceID);
-        return strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? '')) === self::LIGHT_MODULE_ID;
+        return in_array(strtoupper((string) ($instance['ModuleInfo']['ModuleID'] ?? '')), [self::LIGHT_MODULE_ID,self::SYNC_MODULE_ID], true);
+    }
+
+    private function IsSyncLight(int $id): bool
+    {
+        return IPS_InstanceExists($id) && strtoupper((string)(IPS_GetInstance($id)['ModuleInfo']['ModuleID']??'')) === self::SYNC_MODULE_ID;
+    }
+
+    private function GetSyncOffIDs(): array
+    {
+        $rows = json_decode($this->ReadPropertyString('SyncOffMembers'),true);
+        if (!is_array($rows)) return [];
+        $ids = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) continue;
+            $id = (int)($row['InstanceID']??0);
+            if ($id > 0 && $this->IsSyncLight($id)) $ids[] = $id;
+        }
+        return array_values(array_unique($ids));
+    }
+
+    private function QueueSyncOff(): void
+    {
+        foreach ($this->GetSyncOffIDs() as $id) {
+            try {
+                if (!LCS_CentralOff($id)) $this->SendDebug('Synchronlicht','Zentral AUS nicht angenommen: #'.$id,0);
+            } catch (Throwable $e) { $this->SendDebug('Synchronlicht',$e->getMessage(),0); }
+        }
     }
 
     private function BuildShortTSData(string $Table, int $Key): string
