@@ -21,7 +21,7 @@ jobs:
           php tests/sync_adapter_test.php
       - name: Installer safety
         run: |
-          for mode in dry mismatch duplicate wrongplug wrongip wrongreach existing apply activate rollback unreachable visibilityfail; do php tests/setup_guard_test.php "$mode"; done
+          for mode in dry mismatch duplicate wrongplug wrongip wrongreach wrongcentral wronggarage existing apply activate rollback unreachable visibilityfail; do php tests/setup_guard_test.php "$mode"; done
       - name: Existing regression tests
         run: |
           php tests/ts_encoder_test.php
