@@ -1,0 +1,24 @@
+name: Garderobe sync validation
+on:
+  push:
+    branches:
+      - 'prepare/eg-garderobe-sync-*'
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP syntax
+        run: |
+          php -v
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l
+      - name: State machine
+        run: php tests/sync_engine_test.php
+      - name: Existing regression tests
+        run: |
+          php tests/ts_encoder_test.php
+          php tests/module_smoke_test.php
+          php tests/repository_integrity_test.php
