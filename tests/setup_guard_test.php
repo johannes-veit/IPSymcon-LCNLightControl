@@ -44,12 +44,15 @@ function assertSetup($ok,$msg){if(!$ok)throw new RuntimeException($msg);}
 node(39787,'category',0,'Licht');node(57174,LCN,0,'M61',['Segment'=>0,'Target'=>61]);node(15856,LCN,0,'M51',['Segment'=>0,'Target'=>51]);node(38076,UNIT,0,'Garderobe',['Unit'=>0,'Channel'=>2],15856);
 v(28202,38076,'Status',0);v(12270,38076,'Intensity',1);
 node(50185,GROUP,39787,'Panik',['Members'=>'[{"InstanceID":25260},{"InstanceID":27084}]','ExistingProperty'=>'keep']);
-node(48277,CMD,0,'alle Lichter aus',['SendModule'=>15856,'Table'=>'C','Key'=>2,'SyncOffMembers'=>'[]','GarageAmpelInstance'=>59684,'ExistingProperty'=>'keep']);
+node(44345,LCN,0,'M32',['Segment'=>0,'Target'=>32]);
+node(48277,CMD,0,'alle Lichter aus',['SendModule'=>44345,'Table'=>'A','Key'=>2,'SyncOffMembers'=>'[]','GarageAmpelInstance'=>59684,'ExistingProperty'=>'keep']);
 node(25260,LIGHT,39787,'EG Küche',['FeedbackVariable'=>9988,'OutputInstance'=>9989]);
 node(57272,SHELLY,39787,'Kleiderständer');v(42587,57272,'switch_0_output',0,57272);v(57136,57272,'Reachable',0,0,true);v(43540,57272,'wifi_sta_ip',3,0,'192.168.103.89');
 node(10002,SHELLY,0,'Anderer Shelly');v(10005,10002,'switch_0_output',0,10002,true);
 if($mode==='duplicate'){node(55000,LIGHT,39787,'Fremdes Licht',['FeedbackVariable'=>12270,'OutputInstance'=>38076]);}
 if($mode==='mismatch'){$I[38076]['p']['Channel']=1;}
+if($mode==='wrongcentral'){$I[48277]['p']['Table']='C';}
+if($mode==='wronggarage'){$I[48277]['p']['GarageAmpelInstance']=99999;}
 if($mode==='wrongip'){$V[43540]['value']='192.168.103.88';}
 if($mode==='wrongreach'){$V[57136]['ObjectIdent']='Other';}
 if($mode==='wrongplug'){$V[42587]['ParentID']=10002;}
@@ -62,7 +65,7 @@ if($mode!=='dry')$code=str_replace('$APPLY = false;','$APPLY = true;',$code);
 if(in_array($mode,['activate','unreachable','visibilityfail'],true))$code=str_replace('$ACTIVATE = false;','$ACTIVATE = true;',$code);
 ob_start();eval($code);$out=ob_get_clean();
 try {
- if(in_array($mode,['dry','duplicate','mismatch','wrongplug','wrongip','wrongreach'],true)){
+ if(in_array($mode,['dry','duplicate','mismatch','wrongplug','wrongip','wrongreach','wrongcentral','wronggarage'],true)){
   assertSetup($W===[]&&$I===$before&&$V===$beforeV,'unsafe changes in guard '.$mode.': '.$out);
   assertSetup($mode==='dry'?str_contains($out,'NUR LESEN'):str_contains($out,'ABBRUCH'),'incorrect guard outcome: '.$out);
  } elseif($mode==='existing'){
@@ -74,6 +77,7 @@ try {
   assertSetup(json_decode($I[50185]['p']['Members'],true)===[['InstanceID'=>25260],['InstanceID'=>27084],['InstanceID'=>$id]],'panic append wrong');
   assertSetup(json_decode($I[48277]['p']['SyncOffMembers'],true)===[['InstanceID'=>$id]],'central append wrong');
   assertSetup($I[48277]['p']['GarageAmpelInstance']===59684,'garage permission changed');
+  assertSetup($I[48277]['p']['SendModule']===44345&&$I[48277]['p']['Table']==='A'&&$I[48277]['p']['Key']===2,'central telegram changed');
   assertSetup($I[57272]['ObjectIsHidden']===($mode==='activate')&&$I[$id]['ObjectIsHidden']===($mode!=='activate'),'wrong light visibility');
  } elseif(in_array($mode,['rollback','unreachable','visibilityfail'],true)){
   assertSetup(str_contains($out,'ABBRUCH')&&$I[50185]===$before[50185]&&$I[48277]===$before[48277],'rollback failed: '.$out);
