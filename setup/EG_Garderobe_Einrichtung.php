@@ -3,13 +3,16 @@ declare(strict_types=1);
 
 /*
  * EINRICHTUNG EG GARDEROBE - IP-Symcon 9.0, LCN Light Control >= 0.6.3
- * Standard: NUR LESEN. Erst nach Screenshot die beiden Shelly-IDs eintragen.
+ * Standard: NUR LESEN. Shelly-IDs anhand des Screenshots vom 22.12.2026 festgelegt.
  * APPLY=true erzeugt / ergänzt ausschließlich die unten geprüften Objekte.
  * ACTIVATE=false lässt Synchronisierung deaktiviert. Aktivierung separat.
  * Keine LCN-Programmierung, keine Lampenschaltbefehle in diesem Skript.
  */
-$SHELLY_INSTANCE_ID = 0;
-$SHELLY_STATUS_ID = 0;
+$SHELLY_INSTANCE_ID = 57272;
+$SHELLY_STATUS_ID = 42587;
+$SHELLY_REACH_ID = 57136;
+$SHELLY_IP_ID = 43540;
+$SHELLY_IP = '192.168.103.89';
 $APPLY = false;
 $ACTIVATE = false;
 
@@ -47,13 +50,15 @@ function gvAppend(array $rows,int $id): array {
     foreach ($rows as $row) if ((int)$row['InstanceID']===$id) return $rows;
     $rows[]=['InstanceID'=>$id]; return $rows;
 }
-function gvProperty(int $id,string $key,mixed $value): bool {
-    if (IPS_GetProperty($id,$key)===$value) return false;
-    IPS_SetProperty($id,$key,$value);
-    return true;
+function gvHidden(int $id): bool {
+    return (bool)IPS_GetObject($id)['ObjectIsHidden'];
+}
+function gvSetHidden(int $id,bool $hidden): void {
+    if (gvHidden($id)===$hidden) return;
+    gvAssert(IPS_SetHidden($id,$hidden) && gvHidden($id)===$hidden,'Sichtbarkeit nicht bestätigt: #'.$id);
 }
 $created=0; $existing=0; $changed=[]; $oldSync=null; $oldPanic=null; $oldCentral=null;
-$writeAttempted=false; $backupPath='';
+$writeAttempted=false; $backupPath=''; $oldShellyHidden=null; $oldSyncHidden=null;
 
 try {
     gvAssert(IPS_GetKernelRunlevel()===10103,'Symcon nicht betriebsbereit.');
@@ -102,14 +107,20 @@ try {
         $v=IPS_GetVariable($SHELLY_STATUS_ID);
         gvAssert((int)$v['VariableAction']===$SHELLY_INSTANCE_ID && (int)$v['VariableCustomAction']===0,'Shelly-Aktionszuordnung stimmt nicht.');
         $reach=IPS_GetObjectIDByIdent('Reachable',$SHELLY_INSTANCE_ID);
+        gvAssert($reach===$SHELLY_REACH_ID,'Shelly-Erreichbarkeits-ID stimmt nicht.');
         gvVariable($reach,$SHELLY_INSTANCE_ID,'Reachable',0);
+        gvVariable($SHELLY_IP_ID,$SHELLY_INSTANCE_ID,'wifi_sta_ip',3);
+        gvAssert(GetValueString($SHELLY_IP_ID)===$SHELLY_IP,'Shelly-IP stimmt nicht.');
+        gvAssert(IPS_GetParent($SHELLY_INSTANCE_ID)===$category,'Shelly liegt nicht in Licht; keine automatische Verschiebung.');
+        gvAssert(IPS_GetName($SHELLY_INSTANCE_ID)==='Kleiderständer','Shelly-Instanzname stimmt nicht.');
+        $oldShellyHidden=gvHidden($SHELLY_INSTANCE_ID);
         echo "Shelly bestätigt: #".$SHELLY_INSTANCE_ID.", Status #".$SHELLY_STATUS_ID.", Reachable #".$reach."\n";
     } else {
         gvAssert(!$APPLY,'Shelly-Instanz und Status-ID fehlen.');
         echo "Shelly noch nicht eingetragen. Keine Installation.\n";
     }
     if ($existing>0) {
-        $oldSync=gvConfig($existing);
+        $oldSync=gvConfig($existing); $oldSyncHidden=gvHidden($existing);
         gvAssert((int)$oldSync['LCNUnit']===$unit &&
             (int)$oldSync['ExpectedSegment']===0 && (int)$oldSync['ExpectedModule']===51 &&
             (int)$oldSync['ExpectedOutput']===2 &&
@@ -124,7 +135,8 @@ try {
     // Write only a local, scoped backup of the affected configs; no credentials.
     $backupPath=rtrim(IPS_GetKernelDir(),"/\\").DIRECTORY_SEPARATOR.'user'.DIRECTORY_SEPARATOR.'EG_Garderobe_Einrichtung_'.date('Ymd_His').'_'.bin2hex(random_bytes(3)).'.json';
     $snapshot=['datum'=>date(DATE_ATOM),'panicID'=>$panic,'panic'=>$oldPanic,'centralID'=>$central,'central'=>$oldCentral,
-        'syncID'=>$existing,'sync'=>$oldSync];
+        'syncID'=>$existing,'sync'=>$oldSync,'syncHidden'=>$oldSyncHidden,
+        'shellyID'=>$SHELLY_INSTANCE_ID,'shellyHidden'=>$oldShellyHidden];
     gvAssert(file_put_contents($backupPath,json_encode($snapshot,JSON_PRETTY_PRINT|JSON_THROW_ON_ERROR),LOCK_EX)!==false,'Sicherung fehlgeschlagen; keine Änderungen.');
     echo "Konfigurationssicherung erstellt: ".$backupPath."\n";
     $writeAttempted=true;
@@ -134,6 +146,7 @@ try {
         gvAssert($id>0,'Erstellung fehlgeschlagen.');
         IPS_SetParent($id,$category); IPS_SetName($id,$name); IPS_SetIdent($id,$ident);
         IPS_SetIcon($id,'Light');
+        gvSetHidden($id,true); // no duplicate light tile while inactive
         IPS_SetProperty($id,'Enabled',false);
         IPS_SetProperty($id,'LCNUnit',$unit);
         IPS_SetProperty($id,'ExpectedSegment',0);
@@ -168,6 +181,12 @@ try {
         IPS_ApplyChanges($id);
         gvAssert(IPS_GetInstance($id)['InstanceStatus']!==201,'Synchronlicht meldet Konfigurationsfehler.');
     }
+    if ($ACTIVATE) {
+        gvAssert(IPS_GetProperty($id,'Enabled')===true,'Synchronisierung ist nicht aktiviert.');
+        $changed[]='visibility';
+        gvSetHidden($SHELLY_INSTANCE_ID,true);
+        gvSetHidden($id,false);
+    }
     echo "Instanz #".$id." bereit. Aktiviert: ".(IPS_GetProperty($id,'Enabled')?'JA':'NEIN')."\n";
     echo "Statusvariable #".IPS_GetObjectIDByIdent('Status',$id)."\n";
     echo LCS_Diagnosis($id)."\n";
@@ -187,6 +206,11 @@ try {
             if (in_array('panic',$changed,true)) {
                 IPS_SetProperty($panic,'Members',$snapshot['panic']['Members']); IPS_ApplyChanges($panic);
             }
+            if (in_array('visibility',$changed,true) && $oldShellyHidden!==null) {
+                gvSetHidden($SHELLY_INSTANCE_ID,$oldShellyHidden);
+                if ($existing && $oldSyncHidden!==null) gvSetHidden($existing,$oldSyncHidden);
+            }
+            if ($created && IPS_InstanceExists($created)) gvSetHidden($created,true);
             // Keep only the newly created, disabled instance for inspection; never delete objects.
             if ($created && IPS_InstanceExists($created)) echo "Neue Instanz #$created bleibt deaktiviert zur Prüfung.\n";
             echo "Betroffene Änderungen zurückgesetzt; Sicherung: $backupPath\n";
